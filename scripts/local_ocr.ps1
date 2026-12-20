@@ -46,19 +46,23 @@ if ($MaxPages -gt 0) {
 Write-Host "Found $($files.Count) images. Running local Windows OCR ($Lang)..."
 $merged = New-Object System.Collections.Generic.List[string]
 $idx = 0
+$errCount = 0
 
 foreach ($f in $files) {
     $idx++
     $base = [System.IO.Path]::GetFileNameWithoutExtension($f.Name)
     $txtPath = Join-Path $pagesOutDir ("{0}.txt" -f $base)
+    $text = ""
 
     if (Test-Path $txtPath) {
         $text = Get-Content -Path $txtPath -Raw -Encoding UTF8
         Write-Host "[$idx/$($files.Count)] Skipped (exists): $($f.Name)"
     } else {
-        $storageFile = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($f.FullName)) ([Windows.Storage.StorageFile])
-        $stream = Await ($storageFile.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+        $stream = $null
+        $bitmap = $null
         try {
+            $storageFile = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($f.FullName)) ([Windows.Storage.StorageFile])
+            $stream = Await ($storageFile.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
             $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
             $bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
             $ocrResult = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
@@ -69,13 +73,25 @@ foreach ($f in $files) {
             $text = ($lines -join "`n").Trim()
             [System.IO.File]::WriteAllText($txtPath, $text, [System.Text.Encoding]::UTF8)
             Write-Host "[$idx/$($files.Count)] Done: $($f.Name) ($($text.Length) chars)"
+        } catch {
+            $errCount++
+            $text = "[OCR_ERROR] $($_.Exception.Message)"
+            [System.IO.File]::WriteAllText($txtPath, $text, [System.Text.Encoding]::UTF8)
+            Write-Warning "[$idx/$($files.Count)] Failed: $($f.Name) - $($_.Exception.Message)"
         } finally {
-            $stream.Dispose()
+            if ($bitmap) { $bitmap.Dispose() }
+            if ($stream) { $stream.Dispose() }
         }
     }
 
     $merged.Add("=== [$idx] $($f.Name) ===`n$text")
+
+    if (($idx % 25) -eq 0) {
+        [GC]::Collect()
+        [GC]::WaitForPendingFinalizers()
+    }
 }
 
 [System.IO.File]::WriteAllText($mergedPath, ($merged -join "`n`n"), [System.Text.Encoding]::UTF8)
-Write-Host "ALL DONE! Merged text saved to: $mergedPath"
+Write-Host "ALL DONE! Merged text saved to: $mergedPath (errors: $errCount)"
+exit 0

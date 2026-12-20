@@ -17,8 +17,7 @@ docs_site/.docusaurus/
 
 # Raw scans & heavy media
 01_raw_photos/*
-04_assets/images/*
-04_assets/audio/*
+04_assets/*
 05_export_for_edit/*
 06_voice_and_bgm/*
 07_subtitles/*
@@ -32,6 +31,7 @@ docs_site/.docusaurus/
 *.pdf
 !.gitkeep
 
-# Logs & local binaries
+# Logs, caches & local binaries
 *.log
 tools/
+.cache/

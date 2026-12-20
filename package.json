@@ -1,0 +1,19 @@
+{
+  "name": "booktovideo",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "BookToVideo automated Korean storytelling & Yadam video pipeline (tuned for 8GB RAM Windows PC)",
+  "scripts": {
+    "doctor": "node scripts/doctor.mjs",
+    "test": "node --test scripts/tests/core.test.mjs",
+    "bgm:build": "node scripts/generate_ambient_bgm.mjs",
+    "srt:sync": "node scripts/build_synced_srt.mjs all",
+    "render:sonagi": "node scripts/render_video.mjs sonagi_yadam",
+    "render:heungbu": "node scripts/render_video.mjs heungbu_yadam",
+    "pipeline:sonagi": "node scripts/run_pipeline.mjs sonagi_yadam",
+    "pipeline:heungbu": "node scripts/run_pipeline.mjs heungbu_yadam",
+    "pipeline:all": "node scripts/run_pipeline.mjs all",
+    "watch": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/watch_pipeline.ps1"
+  }
+}
