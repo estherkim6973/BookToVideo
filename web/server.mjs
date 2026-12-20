@@ -31,8 +31,9 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = __dirname;
-const PORT = process.env.PORT !== undefined ? Number(process.env.PORT) : 3456;
-const HOST = process.env.HOST || '127.0.0.1';
+const IS_CLOUD_RUN = Boolean(process.env.K_SERVICE);
+const PORT = process.env.PORT !== undefined ? Number(process.env.PORT) : IS_CLOUD_RUN ? 8080 : 3456;
+const HOST = process.env.HOST || (IS_CLOUD_RUN ? '0.0.0.0' : '127.0.0.1');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -242,13 +243,17 @@ export function createStudioServer({
       };
     }
 
+    const loadedEnv = await loadBookToVideoEnv(resolvedRoot, envOptions);
     return {
-      mode: 'live',
+      mode: IS_CLOUD_RUN ? 'cloud_run' : 'live',
       root: resolvedRoot,
       checkedAt: new Date().toISOString(),
       environment: {
         nodeVersion: process.version,
         platform: process.platform,
+        cloudRun: IS_CLOUD_RUN,
+        gcpProject: loadedEnv.GOOGLE_CLOUD_PROJECT || loadedEnv.GCLOUD_PROJECT || '',
+        gcsBucket: loadedEnv.BOOKTOVIDEO_GCS_BUCKET || '',
         geminiApiKey: geminiOk,
         youtubeOAuth: oauth.hasClientSecret,
         youtubeTokenReady: oauth.hasToken,
@@ -452,6 +457,14 @@ export function createStudioServer({
     const url = new URL(req.url, `http://${reqHost}`);
 
     try {
+      if (req.method === 'GET' && url.pathname === '/healthz') {
+        return sendJson(res, 200, {
+          ok: true,
+          service: process.env.K_SERVICE || 'booktovideo-studio',
+          cloudRun: IS_CLOUD_RUN,
+        });
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/status') {
         return sendJson(res, 200, await getWorkspaceStatus());
       }

@@ -1,0 +1,24 @@
+# Exclude non-runtime files from Cloud Run upload (250 MiB limit)
+.git/
+.gitignore
+.github/
+.env
+.env.*
+client_secret*.json
+token*.json
+docs_site/
+tests/
+tools/
+node_modules/
+*.log
+.tmp.drivedownload/
+.tmp.driveupload/
+01_raw_photos/*
+04_assets/*
+05_export_for_edit/*
+06_voice_and_bgm/*
+07_subtitles/*
+08_final_video/*
+!02_ocr_text/**
+!03_scripts/**
+!web/assets/**
