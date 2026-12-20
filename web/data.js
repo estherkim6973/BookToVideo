@@ -98,6 +98,13 @@ window.BOOK_TO_VIDEO_DATA = {
       youtubeDesc:
         '원작: 황순원 「소나기」\n본 영상은 원작을 그대로 낭독하지 않고 감성적으로 요약·해설한 창작 스토리텔링 콘텐츠입니다.\n\n#소나기 #황순원 #한국문학 #북리뷰 #오디오북',
       youtubeTags: ['소나기', '황순원', '한국문학', '단편소설', '스토리텔링', '수채화'],
+      photorealImages: [
+        'assets/sonagi_photo_01.jpg',
+        'assets/sonagi_photo_02.jpg',
+        'assets/sonagi_photo_03.jpg',
+        'assets/sonagi_photo_04.jpg',
+        'assets/sonagi_photo_05.jpg'
+      ],
       audioTracks: {
         single_short: {
           src: 'assets/audio/sonagi_short_ai.mp3',

@@ -4,9 +4,10 @@
   const DATA = window.BOOK_TO_VIDEO_DATA;
 
   const STYLES = {
-    watercolor: { label: '따뜻한 수채화 동화', vintage: false },
-    comic: { label: '한국 전래동화 만화', vintage: false },
-    vintage: { label: '시적인 노을 필름', vintage: true }
+    photoreal: { label: '35mm 실사 영화 (Nano Banana)', vintage: false, photoreal: true },
+    watercolor: { label: '따뜻한 수채화 동화', vintage: false, photoreal: false },
+    comic: { label: '한국 전래동화 만화', vintage: false, photoreal: false },
+    vintage: { label: '시적인 노을 필름', vintage: true, photoreal: false }
   };
 
   const MOODS = {
@@ -194,7 +195,7 @@
     $('#badge-s1').textContent = state.photos.length ? `✓ 사진 ${state.photos.length}장 업로드됨` : `${w.title} ${w.ocrPages}쪽 준비됨`;
 
     if (id === 'sonagi') {
-      selectStyle('watercolor', false);
+      selectStyle('photoreal', false);
       selectChip('mood', 'calm', false);
       selectChip('voice', 'single', false);
       selectAiVoice('Aoede', false);
@@ -561,13 +562,20 @@
     const cue = track.cues[state.cueIdx] || track.cues[0];
 
     const img = $('#tv-img');
-    const desiredSrc = v.style === 'vintage' && cue.sceneIdx === 0 ? 'assets/style_vintage_film.jpg' : cue.image;
+    const w = DATA.works[v.book];
+    const desiredSrc =
+      v.style === 'photoreal' && w.photorealImages?.[cue.sceneIdx]
+        ? w.photorealImages[cue.sceneIdx]
+        : v.style === 'vintage' && cue.sceneIdx === 0
+          ? 'assets/style_vintage_film.jpg'
+          : cue.image;
     if (img.getAttribute('src') !== desiredSrc) {
       img.setAttribute('src', desiredSrc);
     }
     img.className = `cinema-img${STYLES[v.style].vintage ? ' is-vintage' : ''}`;
 
-    $('#voice-pill').textContent = `✦ ${track.voiceBadge}`;
+    const styleSuffix = v.style === 'photoreal' && w.photorealImages ? ' · 35mm 실사' : '';
+    $('#voice-pill').textContent = `✦ ${track.voiceBadge}${styleSuffix}`;
     $('#spec-pill').textContent = track.spec;
     $('#tv-sub').textContent = cue.speaker !== '내레이션' ? `[${cue.speaker}] ${cue.text}` : cue.text;
 
@@ -654,7 +662,12 @@
     const v = curVer();
     const w = DATA.works[v.book];
     const thumb = $('#yt-thumb');
-    thumb.src = v.style === 'vintage' ? 'assets/style_vintage_film.jpg' : w.scenes[0].image;
+    thumb.src =
+      v.style === 'photoreal' && w.photorealImages?.[0]
+        ? w.photorealImages[0]
+        : v.style === 'vintage'
+          ? 'assets/style_vintage_film.jpg'
+          : w.scenes[0].image;
     $('#yt-title').value = `${w.title} ${LENGTHS[v.length].label} | ${STYLES[v.style].label}`;
     $('#confirm-q').textContent = `이 결과물(v${v.num})을 유튜브 채널에 바로 게시하시겠습니까?`;
   }

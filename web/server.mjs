@@ -353,6 +353,24 @@ export function createStudioServer({
     } else if (action === 'tts_multivoice') {
       scriptRel = 'scripts/generate_multivoice_gemini.mjs';
       args = [];
+    } else if (action === 'stylize_photoreal') {
+      if (!cfg) {
+        const err = new Error('실사 변환에는 특정 작품 ID가 필요합니다.');
+        err.statusCode = 400;
+        throw err;
+      }
+      scriptRel = 'scripts/stylize_photoreal_nanobanana.mjs';
+      args = ['--book', cfg.id];
+      if (dryRun !== false) args.push('--dry-run');
+    } else if (action === 'generate_veo') {
+      if (!cfg) {
+        const err = new Error('Veo 영상 생성에는 특정 작품 ID가 필요합니다.');
+        err.statusCode = 400;
+        throw err;
+      }
+      scriptRel = 'scripts/generate_veo_clips.mjs';
+      args = ['--book', cfg.id, '--source', 'photoreal'];
+      if (dryRun !== false) args.push('--dry-run');
     } else if (action === 'youtube_dryrun' || action === 'youtube_upload') {
       if (!cfg) {
         const err = new Error('유튜브 업로드에는 특정 작품 ID가 필요합니다.');
