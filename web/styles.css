@@ -637,6 +637,112 @@ a { color: inherit; text-decoration: none; }
   background: #fff;
 }
 
+/* Pretty Gemini 2.5 AI Voice Studio Bar */
+.voice-studio-bar {
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--bg-tile);
+}
+
+.voice-studio-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.voice-preview-desc {
+  font-size: 0.78rem;
+  color: var(--ink-2);
+}
+
+.btn-voice-audition {
+  padding: 6px 13px;
+  font-size: 0.8rem;
+  border-color: var(--accent-line);
+  background: var(--bg-card);
+  color: var(--accent);
+}
+
+.btn-voice-audition:hover:not(:disabled),
+.btn-voice-audition.is-playing {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.ai-voice-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ai-voice-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--line);
+  background: var(--bg-card);
+  text-align: left;
+  transition: all var(--ease);
+}
+
+.ai-voice-card:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-1px);
+}
+
+.ai-voice-card.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ai-voice-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-1);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ai-voice-id {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.ai-voice-tag {
+  font-size: 0.72rem;
+  color: var(--ink-2);
+  line-height: 1.3;
+}
+
+.ai-voice-card.is-selected .ai-voice-name,
+.ai-voice-card.is-selected .ai-voice-id {
+  color: var(--accent);
+}
+
+@media (max-width: 880px) {
+  .ai-voice-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 540px) {
+  .ai-voice-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* Unified Prompt Composer Box (exact signature from Nano Banana bottom mockup) */
 .composer-box {
   border: 1px solid var(--line-strong);
@@ -762,6 +868,7 @@ a { color: inherit; text-decoration: none; }
   justify-content: space-between;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
 }
 
 .ver-stack {
@@ -784,6 +891,24 @@ a { color: inherit; text-decoration: none; }
 .ver-pill.is-active {
   background: var(--accent);
   color: #fff;
+}
+
+.cinema-badges-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.voice-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(46, 125, 91, 0.88);
+  color: #FFFEFB;
+  font-size: 0.72rem;
+  font-weight: 600;
+  backdrop-filter: blur(6px);
 }
 
 .spec-pill {
@@ -845,7 +970,7 @@ a { color: inherit; text-decoration: none; }
 
 .scrubber {
   flex: 1;
-  height: 4px;
+  height: 6px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.3);
   cursor: pointer;
@@ -854,10 +979,10 @@ a { color: inherit; text-decoration: none; }
 
 .scrubber-fill {
   height: 100%;
-  width: 15%;
+  width: 0%;
   background: #fff;
   border-radius: 999px;
-  transition: width 200ms ease;
+  transition: width 90ms linear;
 }
 
 .cinema-time {

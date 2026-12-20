@@ -186,25 +186,41 @@
     </section>
 
     <!-- ===================================== -->
-    <!-- STEP 3: 비디오 무드 & 프롬프트 (Unified Composer) -->
+    <!-- STEP 3: 비디오 무드 & AI 보이스 (Unified Composer) -->
     <!-- ===================================== -->
     <section id="step-3" class="card-section">
       <div class="card-head">
         <div class="card-head-left">
-          <h2 class="card-title">STEP 3. 비디오 무드 &amp; 프롬프트</h2>
+          <h2 class="card-title">STEP 3. 비디오 무드 &amp; AI 보이스</h2>
+          <span class="pill-sage">Gemini 2.5 AI 자연음성</span>
         </div>
         <span id="badge-s3" class="pill-soft">잔잔한 심야 라디오</span>
       </div>
 
-      <div class="vibe-row-label">분위기 · 목소리 · 길이</div>
+      <div class="vibe-row-label">분위기 · 낭독 방식 · 길이</div>
       <div class="vibe-chips">
         <button type="button" class="vibe-chip is-selected" data-group="mood" data-val="calm">잔잔한 심야 라디오</button>
         <button type="button" class="vibe-chip" data-group="mood" data-val="fun">유쾌한 전래 예능</button>
         <button type="button" class="vibe-chip" data-group="mood" data-val="cinema">뭉클한 영화 예고편</button>
         <button type="button" class="vibe-chip is-selected" data-group="voice" data-val="single">차분한 내레이션 1명</button>
         <button type="button" class="vibe-chip" data-group="voice" data-val="multi">등장인물 멀티 보이스</button>
-        <button type="button" class="vibe-chip is-selected" data-group="length" data-val="short">3~4분 요약</button>
-        <button type="button" class="vibe-chip" data-group="length" data-val="long">8~10분 풀버전</button>
+        <button type="button" class="vibe-chip is-selected" data-group="length" data-val="short">1분 하이라이트 요약</button>
+        <button type="button" class="vibe-chip" data-group="length" data-val="long">감성 풀 내레이션</button>
+      </div>
+
+      <!-- Pretty Gemini 2.5 AI Voice Picker & Instant Audition -->
+      <div class="voice-studio-bar">
+        <div class="voice-studio-head">
+          <div>
+            <div class="vibe-row-label" style="margin-bottom:2px;">예쁜 AI 성우 선택 (실제 Gemini 2.5 TTS)</div>
+            <div id="voice-preview-desc" class="voice-preview-desc">아오이데 (Aoede) · 심야 라디오처럼 포근하고 자연스러운 호흡</div>
+          </div>
+          <button id="btn-voice-audition" type="button" class="btn btn-voice-audition">
+            <span id="audition-icon">▶</span>
+            <span id="audition-label">AI 목소리 미리듣기</span>
+          </button>
+        </div>
+        <div id="ai-voice-grid" class="ai-voice-grid" role="radiogroup" aria-label="AI 성우 선택"></div>
       </div>
 
       <!-- Unified Composer Box -->
@@ -251,20 +267,23 @@
 
           <div class="cinema-top">
             <div id="ver-stack" class="ver-stack"></div>
-            <span id="spec-pill" class="spec-pill">720p · 16:9 · 3:45</span>
+            <div class="cinema-badges-right">
+              <span id="voice-pill" class="voice-pill">✦ Gemini 2.5 AI · Aoede</span>
+              <span id="spec-pill" class="spec-pill">720p · 16:9 · 1:01</span>
+            </div>
           </div>
 
           <div class="cinema-bottom">
             <div id="tv-sub" class="cinema-sub"></div>
             <div class="cinema-bar">
-              <button id="tv-prev" type="button" class="play-icon-btn" title="이전 장면" aria-label="이전 장면">‹</button>
-              <button id="tv-play" type="button" class="play-icon-btn" title="재생/일시정지" aria-label="재생 또는 일시정지">▶</button>
-              <button id="tv-next" type="button" class="play-icon-btn" title="다음 장면" aria-label="다음 장면">›</button>
-              <div id="scrubber" class="scrubber" role="slider" aria-label="재생 위치">
+              <button id="tv-prev" type="button" class="play-icon-btn" title="이전 대사" aria-label="이전 대사">‹</button>
+              <button id="tv-play" type="button" class="play-icon-btn" title="AI 음성 재생/일시정지" aria-label="재생 또는 일시정지">▶</button>
+              <button id="tv-next" type="button" class="play-icon-btn" title="다음 대사" aria-label="다음 대사">›</button>
+              <div id="scrubber" class="scrubber" role="slider" aria-label="재생 위치" tabindex="0">
                 <div id="scrubber-fill" class="scrubber-fill"></div>
               </div>
-              <span id="cinema-time" class="cinema-time">1 / 5</span>
-              <button id="tv-voice" type="button" class="play-icon-btn" title="음성 낭독 켜기/끄기" aria-label="음성 전환">🔊</button>
+              <span id="cinema-time" class="cinema-time">0:00 / 1:01</span>
+              <button id="tv-voice" type="button" class="play-icon-btn" title="음소거 전환" aria-label="음소거 전환">🔊</button>
             </div>
           </div>
         </div>

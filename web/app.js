@@ -1,4 +1,4 @@
-// BookToVideo — Nano Banana Editorial 5-Step Flow Engine
+// BookToVideo — Nano Banana Editorial 5-Step Flow Engine (Gemini 2.5 AI TTS Player)
 
 (function () {
   const DATA = window.BOOK_TO_VIDEO_DATA;
@@ -10,9 +10,9 @@
   };
 
   const MOODS = {
-    calm: { label: '잔잔한 심야 라디오', rate: 0.9 },
-    fun: { label: '유쾌한 전래 예능', rate: 1.08 },
-    cinema: { label: '뭉클한 영화 예고편', rate: 0.94 }
+    calm: { label: '잔잔한 심야 라디오', rate: 0.96 },
+    fun: { label: '유쾌한 전래 예능', rate: 1.04 },
+    cinema: { label: '뭉클한 영화 예고편', rate: 0.98 }
   };
 
   const VOICES = {
@@ -21,33 +21,46 @@
   };
 
   const LENGTHS = {
-    short: { label: '3~4분 요약', spec: '720p · 16:9 · 3:45' },
-    long: { label: '8~10분 풀버전', spec: '720p · 16:9 · 9:20' }
+    short: { label: '1분 하이라이트 요약' },
+    long: { label: '감성 풀 내레이션' }
   };
 
   const state = {
     liveServer: false,
+    geminiLiveReady: false,
     book: 'sonagi',
     photos: [],
     style: 'watercolor',
     mood: 'calm',
     voice: 'single',
+    aiVoice: 'Aoede',
     length: 'short',
     versions: [
-      { num: 1, book: 'sonagi', style: 'watercolor', mood: 'calm', voice: 'single', length: 'short', note: '' }
+      { num: 1, book: 'sonagi', style: 'watercolor', mood: 'calm', voice: 'single', aiVoice: 'Aoede', length: 'short', note: '' }
     ],
     activeVer: 0,
     activeStep: 1,
     generatedOnce: false,
     uploaded: false,
     generating: false,
-    // Player
-    sceneIdx: 0,
-    lineIdx: 0,
+    // Real HTML5 AI Audio Player
+    cueIdx: 0,
     playing: false,
     voiceOn: true,
-    timerId: null
+    loadedSrc: '',
+    rafId: null,
+    // Voice audition
+    auditioning: false,
+    auditionEndSec: null,
+    auditionObjectUrl: null
   };
+
+  const mainAudio = new Audio();
+  mainAudio.preload = 'metadata';
+  if ('preservesPitch' in mainAudio) mainAudio.preservesPitch = true;
+
+  const auditionAudio = new Audio();
+  auditionAudio.preload = 'none';
 
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -59,11 +72,49 @@
     el.textContent = msg;
     el.classList.add('is-visible');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('is-visible'), 2200);
+    toastTimer = setTimeout(() => el.classList.remove('is-visible'), 2500);
+  }
+
+  function formatSec(sec) {
+    const safe = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
+    const m = Math.floor(safe / 60);
+    const s = safe % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
   }
 
   function curVer() {
     return state.versions[state.activeVer] || state.versions[0];
+  }
+
+  function getVoicePreset(id) {
+    return (DATA.geminiVoicePresets || []).find((p) => p.id === id) || DATA.geminiVoicePresets[0];
+  }
+
+  function getTrackForVersion(v) {
+    const w = DATA.works[v.book];
+    if (v.voice === 'multi' && w.audioTracks?.multi) return w.audioTracks.multi;
+    if (v.length === 'long' && w.audioTracks?.single_long) return w.audioTracks.single_long;
+    return w.audioTracks?.single_short || w.audioTracks?.single_long;
+  }
+
+  function syncDraftVersion() {
+    if (state.generatedOnce) return;
+    state.versions[0] = {
+      num: 1,
+      book: state.book,
+      style: state.style,
+      mood: state.mood,
+      voice: state.voice,
+      aiVoice: state.aiVoice,
+      length: state.length,
+      note: ''
+    };
+    state.activeVer = 0;
+    state.cueIdx = 0;
+    stopTv(true);
+    renderVersions();
+    renderTv();
+    syncPublish();
   }
 
   function renderStepper() {
@@ -89,10 +140,11 @@
 
   function renderSummary() {
     const w = DATA.works[state.book];
+    const preset = getVoicePreset(state.aiVoice);
     const src = state.photos.length ? `촬영/업로드 사진 ${state.photos.length}장` : `${w.title} (${w.ocrPages}p)`;
     $('#badge-s2').textContent = STYLES[state.style].label;
-    $('#badge-s3').textContent = MOODS[state.mood].label;
-    $('#composer-summary').textContent = `${src} · ${STYLES[state.style].label} · ${VOICES[state.voice]} · ${LENGTHS[state.length].label}`;
+    $('#badge-s3').textContent = `${MOODS[state.mood].label} · ${preset.name}`;
+    $('#composer-summary').textContent = `${src} · ${STYLES[state.style].label} · ${VOICES[state.voice]} (${preset.id}) · ${LENGTHS[state.length].label}`;
   }
 
   // ==========================================
@@ -133,7 +185,8 @@
   }
 
   function selectBook(id) {
-    stopTv();
+    stopTv(true);
+    stopAudition();
     state.book = id;
     $$('[data-book]').forEach((b) => b.classList.toggle('is-selected', b.dataset.book === id));
 
@@ -142,20 +195,30 @@
 
     if (id === 'sonagi') {
       selectStyle('watercolor', false);
-      selectChip('mood', 'calm');
-      selectChip('voice', 'single');
+      selectChip('mood', 'calm', false);
+      selectChip('voice', 'single', false);
+      selectAiVoice('Aoede', false);
     } else {
       selectStyle('comic', false);
-      selectChip('mood', 'fun');
-      selectChip('voice', 'multi');
+      selectChip('mood', 'fun', false);
+      selectChip('voice', 'multi', false);
+      selectAiVoice('Puck', false);
     }
 
     state.versions = [
-      { num: 1, book: id, style: state.style, mood: state.mood, voice: state.voice, length: state.length, note: '' }
+      {
+        num: 1,
+        book: id,
+        style: state.style,
+        mood: state.mood,
+        voice: state.voice,
+        aiVoice: state.aiVoice,
+        length: state.length,
+        note: ''
+      }
     ];
     state.activeVer = 0;
-    state.sceneIdx = 0;
-    state.lineIdx = 0;
+    state.cueIdx = 0;
     state.uploaded = false;
     resetUploadUI();
     renderSummary();
@@ -166,26 +229,165 @@
   }
 
   // ==========================================
-  // STEP 2 & 3: STYLE & MOOD CHIPS
+  // STEP 2 & 3: STYLE, MOOD & PRETTY AI VOICE
   // ==========================================
   function selectStyle(style, notify = true) {
     state.style = style;
     $$('[data-style]').forEach((c) => c.classList.toggle('is-selected', c.dataset.style === style));
     renderSummary();
     if (notify) {
+      syncDraftVersion();
       state.activeStep = 3;
       renderStepper();
       toast(`스타일 선택: ${STYLES[style].label}`);
     }
   }
 
-  function selectChip(group, val) {
+  function selectChip(group, val, syncPreview = true) {
     if (group === 'mood') state.mood = val;
     if (group === 'voice') state.voice = val;
     if (group === 'length') state.length = val;
     $$(`[data-group="${group}"]`).forEach((b) => b.classList.toggle('is-selected', b.dataset.val === val));
     renderSummary();
+    if (syncPreview) syncDraftVersion();
   }
+
+  function renderAiVoices() {
+    const grid = $('#ai-voice-grid');
+    if (!grid) return;
+    grid.innerHTML = (DATA.geminiVoicePresets || [])
+      .map((v) => {
+        const selected = v.id === state.aiVoice;
+        return `
+          <button type="button" class="ai-voice-card${selected ? ' is-selected' : ''}" data-aivoice="${v.id}" role="radio" aria-checked="${selected}">
+            <span class="ai-voice-name">${v.name} <span class="ai-voice-id">${v.id}</span></span>
+            <span class="ai-voice-tag">${v.tag}</span>
+          </button>`;
+      })
+      .join('');
+
+    $$('[data-aivoice]').forEach((btn) => {
+      btn.addEventListener('click', () => selectAiVoice(btn.dataset.aivoice, true));
+    });
+  }
+
+  function selectAiVoice(voiceId, notify = true) {
+    state.aiVoice = voiceId;
+    const preset = getVoicePreset(voiceId);
+    $$('[data-aivoice]').forEach((b) => {
+      const active = b.dataset.aivoice === voiceId;
+      b.classList.toggle('is-selected', active);
+      b.setAttribute('aria-checked', String(active));
+    });
+    const descEl = $('#voice-preview-desc');
+    if (descEl) {
+      descEl.textContent = `${preset.name} (${preset.id}) · ${preset.desc}`;
+    }
+    renderSummary();
+    if (notify) {
+      stopAudition();
+      syncDraftVersion();
+      toast(`AI 성우 선택: ${preset.name} (${preset.tag})`);
+    }
+  }
+
+  function setAuditionUi(playing, loading = false) {
+    const btn = $('#btn-voice-audition');
+    const icon = $('#audition-icon');
+    const label = $('#audition-label');
+    if (!btn) return;
+    btn.disabled = loading;
+    btn.classList.toggle('is-playing', playing);
+    if (loading) {
+      icon.textContent = '⋯';
+      label.textContent = 'AI 음성 생성 중...';
+    } else if (playing) {
+      icon.textContent = '⏹';
+      label.textContent = '샘플 중지';
+    } else {
+      icon.textContent = '▶';
+      label.textContent = 'AI 목소리 미리듣기';
+    }
+  }
+
+  function stopAudition() {
+    state.auditioning = false;
+    state.auditionEndSec = null;
+    auditionAudio.pause();
+    if (state.auditionObjectUrl) {
+      URL.revokeObjectURL(state.auditionObjectUrl);
+      state.auditionObjectUrl = null;
+    }
+    setAuditionUi(false, false);
+  }
+
+  async function playVoiceAudition() {
+    if (state.auditioning) {
+      stopAudition();
+      return;
+    }
+    stopTv(false);
+    const preset = getVoicePreset(state.aiVoice);
+
+    // 1) If connected to local server WITH GEMINI_API_KEY, synthesize live Gemini 2.5 AI voice!
+    if (state.liveServer && state.geminiLiveReady) {
+      setAuditionUi(false, true);
+      try {
+        const customText = $('#video-note').value.trim();
+        const text = customText && customText.length <= 200 ? customText : preset.sampleLine;
+        const res = await fetch('/api/tts-preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, voiceName: preset.id })
+        });
+        if (res.ok) {
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          state.auditionObjectUrl = url;
+          state.auditionEndSec = null;
+          auditionAudio.src = url;
+          auditionAudio.currentTime = 0;
+          state.auditioning = true;
+          setAuditionUi(true, false);
+          await auditionAudio.play();
+          toast(`실시간 Gemini 2.5 AI (${preset.name}) 음성으로 재생 중`);
+          return;
+        }
+      } catch {}
+      setAuditionUi(false, false);
+    }
+
+    // 2) Play real pre-recorded Gemini 2.5 Flash AI MP3 sample cleanly!
+    try {
+      state.auditionEndSec = preset.sampleEnd ?? null;
+      if (!auditionAudio.src || !auditionAudio.src.endsWith(preset.sampleTrack)) {
+        auditionAudio.src = preset.sampleTrack;
+      }
+      const startPlay = async () => {
+        auditionAudio.currentTime = preset.sampleStart || 0;
+        state.auditioning = true;
+        setAuditionUi(true, false);
+        await auditionAudio.play();
+        toast(`Gemini 2.5 AI · ${preset.name}(${preset.id}) 실제 음성 샘플 재생 중`);
+      };
+      if (auditionAudio.readyState >= 1) {
+        await startPlay();
+      } else {
+        auditionAudio.addEventListener('loadedmetadata', () => { startPlay().catch(() => stopAudition()); }, { once: true });
+        auditionAudio.load();
+      }
+    } catch {
+      stopAudition();
+      toast('오디오를 재생할 수 없어요. 브라우저 소리 설정을 확인해 주세요.');
+    }
+  }
+
+  auditionAudio.addEventListener('timeupdate', () => {
+    if (state.auditioning && state.auditionEndSec !== null && auditionAudio.currentTime >= state.auditionEndSec) {
+      stopAudition();
+    }
+  });
+  auditionAudio.addEventListener('ended', () => stopAudition());
 
   function startMic() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -213,7 +415,8 @@
   // ==========================================
   async function generateVideo(tweakText = '') {
     if (state.generating) return;
-    stopTv();
+    stopTv(true);
+    stopAudition();
     state.generating = true;
     state.uploaded = false;
     resetUploadUI();
@@ -243,6 +446,7 @@
           artNote: $('#art-note').value.trim(),
           videoMood: MOODS[state.mood].label,
           voiceMode: VOICES[state.voice],
+          aiVoice: state.aiVoice,
           lengthMode: LENGTHS[state.length].label,
           videoNote: $('#video-note').value.trim(),
           version: nextNum
@@ -250,17 +454,18 @@
       }).catch(() => {});
     }
 
+    const preset = getVoicePreset(state.aiVoice);
     const stages = [
       [28, '1/4 · 책 내용 분석 및 스토리 정리 중...'],
       [58, `2/4 · "${STYLES[state.style].label}" 일러스트 장면 구성 중...`],
-      [84, `3/4 · "${MOODS[state.mood].label}" 목소리와 자막 입히는 중...`],
+      [84, `3/4 · Gemini 2.5 AI "${preset.name}(${preset.id})" 자연음성과 자막 싱크 맞추는 중...`],
       [100, `4/4 · 결과물 v${nextNum} 완성!`]
     ];
 
     for (const [pct, msg] of stages) {
       $('#prog-fill').style.width = `${pct}%`;
       $('#prog-msg').textContent = msg;
-      await sleep(420);
+      await sleep(380);
     }
 
     const newVer = {
@@ -269,6 +474,7 @@
       style: state.style,
       mood: state.mood,
       voice: state.voice,
+      aiVoice: state.aiVoice,
       length: state.length,
       note: tweakText.trim()
     };
@@ -280,8 +486,7 @@
       state.versions.push(newVer);
     }
     state.activeVer = state.versions.length - 1;
-    state.sceneIdx = 0;
-    state.lineIdx = 0;
+    state.cueIdx = 0;
     state.generating = false;
 
     $('#btn-generate').disabled = false;
@@ -294,7 +499,7 @@
     syncPublish();
     state.activeStep = 5;
     renderStepper();
-    toast(`결과물 v${nextNum} 완성! 재생해 보거나 마음에 들면 바로 유튜브에 올려 보세요.`);
+    toast(`결과물 v${nextNum} 완성! ▶ 버튼을 눌러 실제 Gemini AI 음성을 들어보세요.`);
   }
 
   function renderVersions() {
@@ -312,8 +517,9 @@
 
     $$('[data-ver]').forEach((b) => {
       b.addEventListener('click', () => {
-        stopTv();
+        stopTv(true);
         state.activeVer = Number(b.dataset.ver);
+        state.cueIdx = 0;
         renderVersions();
         renderTv();
         syncPublish();
@@ -321,79 +527,125 @@
     });
   }
 
-  function renderTv() {
-    const v = curVer();
-    const w = DATA.works[v.book];
-    const sc = w.scenes[state.sceneIdx];
-    const l = sc.lines[state.lineIdx] || sc.lines[0];
-
-    const img = $('#tv-img');
-    img.src = v.style === 'vintage' && state.sceneIdx === 0 ? 'assets/style_vintage_film.jpg' : sc.image;
-    img.className = `cinema-img${STYLES[v.style].vintage ? ' is-vintage' : ''}`;
-    $('#spec-pill').textContent = LENGTHS[v.length].spec;
-    $('#tv-sub').textContent = l.speaker !== '내레이션' ? `[${l.speaker}] ${l.text}` : l.text;
-
-    const totalLines = w.scenes.reduce((s, x) => s + x.lines.length, 0);
-    let cur = state.lineIdx + 1;
-    for (let i = 0; i < state.sceneIdx; i++) cur += w.scenes[i].lines.length;
-    $('#scrubber-fill').style.width = `${Math.round((cur / totalLines) * 100)}%`;
-    $('#cinema-time').textContent = `장면 ${state.sceneIdx + 1} / ${w.scenes.length}`;
+  function findCueIndex(cues, sec) {
+    for (let i = cues.length - 1; i >= 0; i--) {
+      if (sec >= cues[i].start - 0.05) return i;
+    }
+    return 0;
   }
 
-  function stopTv() {
+  function ensureTrackLoaded(track) {
+    if (state.loadedSrc !== track.src) {
+      state.loadedSrc = track.src;
+      mainAudio.src = track.src;
+      mainAudio.load();
+    }
+    const v = curVer();
+    mainAudio.playbackRate = MOODS[v.mood]?.rate || 1.0;
+    mainAudio.muted = !state.voiceOn;
+  }
+
+  function renderTv(currentTimeOverride = null) {
+    const v = curVer();
+    const track = getTrackForVersion(v);
+    ensureTrackLoaded(track);
+
+    const totalSec = Number.isFinite(mainAudio.duration) && mainAudio.duration > 0 ? mainAudio.duration : track.durationSec;
+    const nowSec = currentTimeOverride !== null
+      ? currentTimeOverride
+      : state.playing || mainAudio.currentTime > 0
+        ? mainAudio.currentTime
+        : track.cues[state.cueIdx]?.start || 0;
+
+    state.cueIdx = findCueIndex(track.cues, nowSec);
+    const cue = track.cues[state.cueIdx] || track.cues[0];
+
+    const img = $('#tv-img');
+    const desiredSrc = v.style === 'vintage' && cue.sceneIdx === 0 ? 'assets/style_vintage_film.jpg' : cue.image;
+    if (img.getAttribute('src') !== desiredSrc) {
+      img.setAttribute('src', desiredSrc);
+    }
+    img.className = `cinema-img${STYLES[v.style].vintage ? ' is-vintage' : ''}`;
+
+    $('#voice-pill').textContent = `✦ ${track.voiceBadge}`;
+    $('#spec-pill').textContent = track.spec;
+    $('#tv-sub').textContent = cue.speaker !== '내레이션' ? `[${cue.speaker}] ${cue.text}` : cue.text;
+
+    const pct = totalSec > 0 ? Math.min(100, Math.max(0, (nowSec / totalSec) * 100)) : 0;
+    $('#scrubber-fill').style.width = `${pct.toFixed(1)}%`;
+    $('#cinema-time').textContent = `${formatSec(nowSec)} / ${formatSec(totalSec)}`;
+  }
+
+  function tickPlayer() {
+    if (!state.playing) return;
+    renderTv(mainAudio.currentTime);
+    state.rafId = requestAnimationFrame(tickPlayer);
+  }
+
+  function stopTv(resetPosition = false) {
     state.playing = false;
-    clearTimeout(state.timerId);
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    cancelAnimationFrame(state.rafId);
+    mainAudio.pause();
+    if (resetPosition) {
+      try { mainAudio.currentTime = 0; } catch {}
+      state.cueIdx = 0;
+    }
     $('#tv-play').textContent = '▶';
   }
 
-  function nextLine() {
-    if (!state.playing) return;
-    const w = DATA.works[curVer().book];
-    const sc = w.scenes[state.sceneIdx];
-    if (state.lineIdx + 1 < sc.lines.length) {
-      state.lineIdx += 1;
-      renderTv();
-      playLine();
-    } else if (state.sceneIdx + 1 < w.scenes.length) {
-      state.sceneIdx += 1;
-      state.lineIdx = 0;
-      renderTv();
-      playLine();
-    } else {
-      stopTv();
-      toast('결과물 재생이 끝났어요! 아래에서 바로 유튜브에 올릴 수 있습니다.');
+  async function togglePlayTv() {
+    if (state.playing) {
+      stopTv(false);
+      return;
     }
-  }
-
-  function playLine() {
-    clearTimeout(state.timerId);
+    stopAudition();
     const v = curVer();
-    const l = DATA.works[v.book].scenes[state.sceneIdx].lines[state.lineIdx];
-    const rate = MOODS[v.mood].rate;
-    const fallbackMs = Math.max(2400, Math.round((l.text.length / (5.2 * rate)) * 1000) + 700);
+    const track = getTrackForVersion(v);
+    ensureTrackLoaded(track);
 
-    if (state.voiceOn && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(l.text);
-      u.lang = 'ko-KR';
-      u.rate = rate;
-      let done = false;
-      const fin = () => {
-        if (!done && state.playing) {
-          done = true;
-          clearTimeout(state.timerId);
-          state.timerId = setTimeout(nextLine, 450);
-        }
-      };
-      u.onend = fin;
-      u.onerror = () => { if (!done && state.playing) state.timerId = setTimeout(nextLine, fallbackMs); };
-      state.timerId = setTimeout(fin, fallbackMs + 4000);
-      window.speechSynthesis.speak(u);
-    } else {
-      state.timerId = setTimeout(nextLine, fallbackMs);
+    if (mainAudio.ended || mainAudio.currentTime >= (track.durationSec - 0.2)) {
+      mainAudio.currentTime = 0;
+      state.cueIdx = 0;
+    }
+
+    try {
+      await mainAudio.play();
+      state.playing = true;
+      $('#tv-play').textContent = '⏸';
+      tickPlayer();
+    } catch {
+      stopTv(false);
+      toast('오디오 재생을 시작할 수 없어요. 다시 한 번 ▶ 버튼을 눌러 주세요.');
     }
   }
+
+  function seekToCue(nextCueIdx) {
+    const track = getTrackForVersion(curVer());
+    ensureTrackLoaded(track);
+    const clamped = Math.max(0, Math.min(track.cues.length - 1, nextCueIdx));
+    state.cueIdx = clamped;
+    const targetSec = track.cues[clamped].start;
+    const applySeek = () => {
+      try { mainAudio.currentTime = targetSec; } catch {}
+      renderTv(targetSec);
+    };
+    if (mainAudio.readyState >= 1) {
+      applySeek();
+    } else {
+      mainAudio.addEventListener('loadedmetadata', applySeek, { once: true });
+      renderTv(targetSec);
+    }
+  }
+
+  mainAudio.addEventListener('timeupdate', () => {
+    if (state.playing) renderTv(mainAudio.currentTime);
+  });
+
+  mainAudio.addEventListener('ended', () => {
+    stopTv(false);
+    renderTv(getTrackForVersion(curVer()).durationSec);
+    toast('Gemini AI 낭독 미리보기가 끝났어요! 아래에서 바로 유튜브에 올릴 수 있습니다.');
+  });
 
   // ==========================================
   // STEP 5: REVIEW & YOUTUBE PUBLISH OK
@@ -455,8 +707,10 @@
     try {
       const r = await fetch('/api/status', { cache: 'no-store' });
       if (r.ok) {
+        const status = await r.json();
         state.liveServer = true;
-        $('#conn-badge').textContent = 'LIVE · 내 PC';
+        state.geminiLiveReady = Boolean(status?.environment?.geminiApiKey);
+        $('#conn-badge').textContent = state.geminiLiveReady ? 'LIVE · AI TTS' : 'LIVE · 내 PC';
       }
     } catch {}
   }
@@ -503,6 +757,7 @@
 
   // Step 3
   $$('.vibe-chip').forEach((b) => b.addEventListener('click', () => selectChip(b.dataset.group, b.dataset.val)));
+  $('#btn-voice-audition').addEventListener('click', playVoiceAudition);
   $('#btn-mic').addEventListener('click', startMic);
   $('#btn-generate').addEventListener('click', () => generateVideo(''));
 
@@ -513,28 +768,26 @@
   }));
   $('#btn-rerun').addEventListener('click', () => generateVideo($('#tweak-input').value || '느낌 살짝 다듬어서 다시 생성'));
 
-  $('#tv-play').addEventListener('click', () => {
-    if (state.playing) { stopTv(); return; }
-    state.playing = true;
-    $('#tv-play').textContent = '⏸';
-    playLine();
+  $('#tv-play').addEventListener('click', togglePlayTv);
+  $('#tv-prev').addEventListener('click', () => seekToCue(state.cueIdx - 1));
+  $('#tv-next').addEventListener('click', () => seekToCue(state.cueIdx + 1));
+
+  $('#scrubber').addEventListener('click', (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    const track = getTrackForVersion(curVer());
+    ensureTrackLoaded(track);
+    const totalSec = Number.isFinite(mainAudio.duration) && mainAudio.duration > 0 ? mainAudio.duration : track.durationSec;
+    const targetSec = ratio * totalSec;
+    try { mainAudio.currentTime = targetSec; } catch {}
+    renderTv(targetSec);
   });
-  $('#tv-prev').addEventListener('click', () => {
-    const w = DATA.works[curVer().book]; stopTv();
-    if (state.lineIdx > 0) state.lineIdx--;
-    else if (state.sceneIdx > 0) { state.sceneIdx--; state.lineIdx = w.scenes[state.sceneIdx].lines.length - 1; }
-    renderTv();
-  });
-  $('#tv-next').addEventListener('click', () => {
-    const w = DATA.works[curVer().book]; stopTv();
-    if (state.lineIdx + 1 < w.scenes[state.sceneIdx].lines.length) state.lineIdx++;
-    else if (state.sceneIdx + 1 < w.scenes.length) { state.sceneIdx++; state.lineIdx = 0; }
-    renderTv();
-  });
+
   $('#tv-voice').addEventListener('click', (e) => {
     state.voiceOn = !state.voiceOn;
+    mainAudio.muted = !state.voiceOn;
     e.currentTarget.textContent = state.voiceOn ? '🔊' : '🔇';
-    if (!state.voiceOn && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    toast(state.voiceOn ? 'AI 음성을 켰습니다.' : 'AI 음성을 음소거했습니다.');
   });
 
   // Step 5
@@ -546,6 +799,7 @@
   $('#btn-ok-yt').addEventListener('click', publishYoutube);
   $('#btn-another').addEventListener('click', () => $('#btn-reset').click());
 
+  renderAiVoices();
   selectBook('sonagi');
   detectServer();
 })();

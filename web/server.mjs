@@ -23,6 +23,11 @@ import {
   getDriveSeparationInfo,
   loadBookToVideoEnv,
 } from '../scripts/book_registry.mjs';
+import {
+  GEMINI_VOICE_PRESETS,
+  VALID_GEMINI_VOICES,
+  synthesizeGeminiTts,
+} from '../scripts/generate_tts_gemini.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = __dirname;
@@ -40,6 +45,9 @@ const MIME_TYPES = {
   '.png': 'image/png',
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
   '.srt': 'text/plain; charset=utf-8',
 };
 
@@ -145,7 +153,12 @@ function formatSavedPath(rootDir, targetPath) {
   return targetPath;
 }
 
-export function createStudioServer({ rootDir = ROOT, webDir = WEB_DIR, envOptions = {} } = {}) {
+export function createStudioServer({
+  rootDir = ROOT,
+  webDir = WEB_DIR,
+  envOptions = {},
+  synthesizeTts = synthesizeGeminiTts,
+} = {}) {
   const resolvedRoot = path.resolve(rootDir);
   const resolvedWebDir = path.resolve(webDir);
   // Active jobs registry for SSE streaming
@@ -303,7 +316,7 @@ export function createStudioServer({ rootDir = ROOT, webDir = WEB_DIR, envOption
     return null;
   }
 
-  async function startPipelineJob({ action, book, regenAudio, dryRun, title, description, privacy }) {
+  async function startPipelineJob({ action, book, regenAudio, dryRun, title, description, privacy, voiceName }) {
     const requestedBook = String(book || 'sonagi').trim();
     const isAll = requestedBook.toLowerCase() === 'all';
     const cfg = isAll ? null : await getBook(requestedBook, resolvedRoot, envOptions);
@@ -334,6 +347,9 @@ export function createStudioServer({ rootDir = ROOT, webDir = WEB_DIR, envOption
       }
       scriptRel = 'scripts/generate_tts_gemini.mjs';
       args = [cfg.ttsTarget || cfg.id];
+      if (voiceName && VALID_GEMINI_VOICES.has(voiceName)) {
+        args.push('--voice', voiceName);
+      }
     } else if (action === 'tts_multivoice') {
       scriptRel = 'scripts/generate_multivoice_gemini.mjs';
       args = [];
@@ -499,6 +515,50 @@ export function createStudioServer({ rootDir = ROOT, webDir = WEB_DIR, envOption
         });
       }
 
+      if (req.method === 'GET' && url.pathname === '/api/voices') {
+        const liveReady = await hasGeminiKey(resolvedRoot, envOptions);
+        return sendJson(res, 200, {
+          ok: true,
+          liveReady,
+          voices: GEMINI_VOICE_PRESETS,
+        });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/tts-preview') {
+        const body = await readJsonBody(req);
+        const text = String(body.text || '').trim();
+        const voiceName = String(body.voiceName || 'Aoede').trim();
+        const stylePrompt = String(body.stylePrompt || '').trim();
+
+        if (!text) {
+          return sendJson(res, 400, { error: '미리듣기할 문장이 비어 있습니다.', code: 'EMPTY_TEXT' });
+        }
+        if (text.length > 500) {
+          return sendJson(res, 400, { error: '실시간 미리듣기는 500자 이하로 입력해 주세요.', code: 'TEXT_TOO_LONG' });
+        }
+        if (!VALID_GEMINI_VOICES.has(voiceName)) {
+          return sendJson(res, 400, { error: `지원하지 않는 Gemini AI 보이스입니다: ${voiceName}`, code: 'INVALID_VOICE' });
+        }
+
+        const loadedEnv = await loadBookToVideoEnv(resolvedRoot, envOptions);
+        const apiKey = String(loadedEnv.GEMINI_API_KEY || '').trim();
+        if (!apiKey || apiKey === 'your_api_key_here') {
+          return sendJson(res, 400, {
+            error: 'GEMINI_API_KEY가 설정되어 있지 않아 내장된 Gemini AI 음성을 재생합니다.',
+            code: 'NO_GEMINI_KEY',
+          });
+        }
+
+        const model = loadedEnv.GEMINI_TTS_MODEL || 'gemini-2.5-flash-preview-tts';
+        const wav = await synthesizeTts({ text, voiceName, stylePrompt, apiKey, model });
+        res.writeHead(200, {
+          'Content-Type': 'audio/wav',
+          'Content-Length': String(wav.length),
+          'Cache-Control': 'no-store',
+        });
+        return res.end(wav);
+      }
+
       if (req.method === 'POST' && url.pathname === '/api/save-preferences') {
         const body = await readJsonBody(req);
         const cfg = await getBook(body.book || 'sonagi', resolvedRoot, envOptions);
@@ -515,6 +575,7 @@ export function createStudioServer({ rootDir = ROOT, webDir = WEB_DIR, envOption
           artNote: body.artNote || '',
           videoMood: body.videoMood || '',
           voiceMode: body.voiceMode || '',
+          aiVoice: body.aiVoice || '',
           lengthMode: body.lengthMode || '',
           videoNote: body.videoNote || '',
           version: Number(body.version || 1),
@@ -563,7 +624,7 @@ export function createStudioServer({ rootDir = ROOT, webDir = WEB_DIR, envOption
         });
       }
 
-      // Serve static files from web/
+      // Serve static files from web/ (with Range support for smooth <audio> seeking)
       const relPath = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
       const filePath = path.resolve(resolvedWebDir, relPath);
       if (filePath !== resolvedWebDir && !filePath.startsWith(resolvedWebDir + path.sep)) {
@@ -573,7 +634,32 @@ export function createStudioServer({ rootDir = ROOT, webDir = WEB_DIR, envOption
 
       const content = await fs.readFile(filePath);
       const ext = path.extname(filePath).toLowerCase();
-      res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+      const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+      const rangeHeader = req.headers.range;
+      if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader)) {
+        const [startStr, endStr] = rangeHeader.replace(/^bytes=/, '').split('-');
+        const total = content.length;
+        const start = startStr ? Number.parseInt(startStr, 10) : 0;
+        const end = endStr ? Math.min(Number.parseInt(endStr, 10), total - 1) : total - 1;
+        if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= total) {
+          res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+          return res.end();
+        }
+        const chunk = content.subarray(start, end + 1);
+        res.writeHead(206, {
+          'Content-Type': contentType,
+          'Content-Range': `bytes ${start}-${end}/${total}`,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': String(chunk.length),
+        });
+        return res.end(chunk);
+      }
+
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': String(content.length),
+      });
       res.end(content);
     } catch (err) {
       if (err.code === 'ENOENT') {

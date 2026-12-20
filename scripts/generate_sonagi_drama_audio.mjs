@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +20,7 @@ const VOICE_MAP = {
 
 async function loadEnv() {
   const candidates = [
-    path.join(process.env.USERPROFILE || 'C:\\Users\\minji', '.booktovideo.env'),
+    path.join(process.env.USERPROFILE || os.homedir(), '.booktovideo.env'),
     path.join(ROOT, '.env'),
   ];
   for (const p of candidates) {

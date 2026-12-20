@@ -30,6 +30,8 @@ docs_site/.docusaurus/
 *.mp3
 *.m4a
 *.pdf
+!web/assets/audio/
+!web/assets/audio/*.mp3
 !.gitkeep
 
 # Logs & local binaries

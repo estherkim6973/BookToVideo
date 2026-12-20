@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -42,7 +43,7 @@ function sleep(ms) {
 
 async function loadEnv() {
   const candidates = [
-    path.join(process.env.USERPROFILE || 'C:\\Users\\minji', '.booktovideo.env'),
+    path.join(process.env.USERPROFILE || os.homedir(), '.booktovideo.env'),
     path.join(ROOT, '.env'),
   ];
   for (const envPath of candidates) {
