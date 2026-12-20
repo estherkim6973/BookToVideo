@@ -1,11 +1,41 @@
 param(
-    [string]$InputDir = "c:\Users\minji\Documents\BookToVideo\01_raw_photos\Scanned_20261220-1653_pages",
-    [string]$OutDir = "c:\Users\minji\Documents\BookToVideo\02_ocr_text",
+    [string]$InputDir = "",
+    [string]$OutDir = "",
     [string]$Lang = "ko",
     [int]$MaxPages = 0
 )
 
 $ErrorActionPreference = "Stop"
+
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+if ([string]::IsNullOrWhiteSpace($InputDir)) {
+    if (-not [string]::IsNullOrWhiteSpace($env:BOOKTOVIDEO_RAW_DIR)) {
+        $InputDir = $env:BOOKTOVIDEO_RAW_DIR
+    } else {
+        $InputDir = Join-Path $RepoRoot "01_raw_photos"
+    }
+}
+if ([string]::IsNullOrWhiteSpace($OutDir)) {
+    $OutDir = Join-Path $RepoRoot "02_ocr_text"
+}
+
+if (-not (Test-Path $InputDir)) {
+    Write-Error "Input directory not found: '$InputDir'."
+    exit 1
+}
+
+$files = @(Get-ChildItem -Path $InputDir -File | Where-Object {
+    $_.Extension -match '\.(jpg|jpeg|png|bmp|webp)$'
+} | Sort-Object Name)
+
+if ($MaxPages -gt 0) {
+    $files = @($files | Select-Object -First $MaxPages)
+}
+
+if ($files.Count -eq 0) {
+    Write-Error "No image files found in '$InputDir'."
+    exit 1
+}
 
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
@@ -34,14 +64,6 @@ if (-not $engine) {
 $pagesOutDir = Join-Path $OutDir "pages"
 New-Item -ItemType Directory -Force -Path $pagesOutDir | Out-Null
 $mergedPath = Join-Path $OutDir "full_book.txt"
-
-$files = Get-ChildItem -Path $InputDir -File | Where-Object {
-    $_.Extension -match '\.(jpg|jpeg|png|bmp|webp)$'
-} | Sort-Object Name
-
-if ($MaxPages -gt 0) {
-    $files = $files | Select-Object -First $MaxPages
-}
 
 Write-Host "Found $($files.Count) images. Running local Windows OCR ($Lang)..."
 $merged = New-Object System.Collections.Generic.List[string]

@@ -15,7 +15,7 @@ const config = {
   title: 'BookToVideo Docs',
   tagline: '도서 스캔 → OCR → 대본 → 삽화 → 유튜브 영상 제작 파이프라인 문서',
   url: isGitHubActions ? `https://${owner}.github.io` : 'https://example.github.io',
-  baseUrl: isGitHubActions ? `/${repo}/` : '/',
+  baseUrl: isGitHubActions ? `/${repo}/docs/` : '/',
   organizationName: owner || 'your-github-username',
   projectName: repo || 'BookToVideo',
   trailingSlash: false,
@@ -51,6 +51,11 @@ const config = {
       navbar: {
         title: 'BookToVideo',
         items: [
+          {
+            href: isGitHubActions ? `https://${owner}.github.io/${repo}/` : 'http://127.0.0.1:3456/',
+            label: '웹 스튜디오',
+            position: 'left',
+          },
           {
             type: 'docSidebar',
             sidebarId: 'docsSidebar',

@@ -1,10 +1,11 @@
-name: Deploy Docs to GitHub Pages
+name: Deploy Web Studio & Docs to GitHub Pages
 
 on:
   push:
     branches:
       - main
     paths:
+      - 'web/**'
       - 'docs_site/**'
       - '.github/workflows/deploy-docs.yml'
   workflow_dispatch:
@@ -20,11 +21,8 @@ concurrency:
 
 jobs:
   build:
-    name: Build Docusaurus Site
+    name: Build Web Studio & Docusaurus Docs
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: docs_site
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,20 +30,31 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
-      - name: Install dependencies
+      - name: Install Docusaurus dependencies
+        working-directory: docs_site
         run: npm install --no-audit --no-fund
 
-      - name: Build site
+      - name: Build Docusaurus docs site
+        working-directory: docs_site
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: npm run build
 
+      - name: Assemble GitHub Pages bundle (Studio at / and Docs at /docs/)
+        run: |
+          rm -rf _site
+          mkdir -p _site/docs
+          cp web/index.html web/styles.css web/app.js web/data.js _site/
+          cp -r web/assets _site/assets
+          cp -r docs_site/build/. _site/docs/
+          touch _site/.nojekyll
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: docs_site/build
+          path: _site
 
   deploy:
     name: Deploy to GitHub Pages

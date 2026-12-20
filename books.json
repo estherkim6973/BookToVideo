@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "books": [
+    {
+      "id": "sonagi",
+      "number": "01",
+      "shortTitle": "「소나기」",
+      "author": "황순원",
+      "title": "황순원 「소나기」 3분 감성 요약·해설 | 수채화 스토리텔링",
+      "description": "원작: 황순원 「소나기」\n본 영상은 원작을 그대로 낭독하지 않고 감성적으로 요약·해설한 창작 스토리텔링 콘텐츠입니다.\n\n#소나기 #황순원 #한국문학 #북리뷰 #오디오북",
+      "tags": [
+        "소나기",
+        "황순원",
+        "한국문학",
+        "단편소설",
+        "스토리텔링",
+        "수채화"
+      ],
+      "ocrFile": "02_ocr_text/01_소나기/full_book.txt",
+      "ocrPagesDir": "02_ocr_text/01_소나기/pages",
+      "scriptFile": "03_scripts/sonagi_full_script.md",
+      "imagesDir": "05_export_for_edit/sonagi_pilot",
+      "audioPath": "06_voice_and_bgm/sonagi_full_gemini_tts.wav",
+      "tracksDir": "06_voice_and_bgm/sonagi_drama_tracks",
+      "ttsTarget": "sonagi_full",
+      "srtPath": "07_subtitles/subtitles_sonagi_pilot.srt",
+      "outPath": "08_final_video/sonagi_pilot.mp4",
+      "reportPath": "08_final_video/sonagi_pipeline_report.json",
+      "artStyle": "따뜻한 수채화 동화책풍",
+      "copyrightType": "modern_copyrighted"
+    },
+    {
+      "id": "heungbu",
+      "number": "02",
+      "shortTitle": "「흥부전」",
+      "author": "작가 미상",
+      "title": "작가 미상 「흥부전」 3분 코믹 요약 | 한국 전래동화 만화풍",
+      "description": "원전: 작가 미상 「흥부전」\n유쾌하고 찰진 스토리텔링으로 다시 만나는 우리 고전!\n\n#흥부전 #전래동화 #한국고전 #스토리텔링 #만화",
+      "tags": [
+        "흥부전",
+        "놀부",
+        "전래동화",
+        "한국고전",
+        "스토리텔링",
+        "만화"
+      ],
+      "ocrFile": "02_ocr_text/02_흥부전/full_book.txt",
+      "ocrPagesDir": "02_ocr_text/02_흥부전/pages",
+      "scriptFile": "03_scripts/heungbu_full_script.md",
+      "imagesDir": "05_export_for_edit/heungbu_pilot",
+      "audioPath": "06_voice_and_bgm/heungbu_gemini_tts.wav",
+      "tracksDir": "06_voice_and_bgm/heungbu_tracks",
+      "ttsTarget": "heungbu",
+      "srtPath": "07_subtitles/subtitles_heungbu_pilot.srt",
+      "outPath": "08_final_video/heungbu_pilot.mp4",
+      "reportPath": "08_final_video/heungbu_pipeline_report.json",
+      "artStyle": "경쾌한 한국 전래동화 만화풍",
+      "copyrightType": "public_domain"
+    }
+  ]
+}

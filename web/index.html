@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BookToVideo — 책의 문장, 한 편의 감동적인 영상으로</title>
+  <meta name="description" content="책 사진 촬영·PDF 업로드부터 일러스트 느낌 선택, 비디오 무드 입력, 버전별 다시 돌리기, 유튜브 업로드 OK 확인까지 한 번에 완성하는 BookToVideo 웹 스튜디오." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23C44D2D'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Georgia,serif' font-size='18' font-weight='700' fill='%23FFFEFB'%3EB%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Minimalist Top Navigation Bar -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand-group">
+        <a href="#top" class="brand-logo">BookToVideo</a>
+        <span id="conn-badge" class="live-badge">LIVE · STUDIO</span>
+      </div>
+
+      <nav class="nav-center" aria-label="단계 이동">
+        <a href="#step-1">사진 찍기</a>
+        <a href="#step-2">일러 느낌</a>
+        <a href="#step-3">비디오 무드</a>
+        <a href="#step-4">결과물 확인</a>
+        <a href="#step-5">유튜브 업로드</a>
+        <a href="./docs/">문서</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="btn-reset" type="button" class="btn">새로 시작</button>
+        <button id="btn-top-create" type="button" class="btn btn-accent">영상 만들기</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="container">
+    <!-- Editorial Hero -->
+    <section class="hero">
+      <div class="hero-eyebrow">BOOK-TO-VIDEO GENERATOR</div>
+      <h1 class="hero-title">책의 문장, 한 편의 감동적인 영상으로.</h1>
+      <p class="hero-sub">
+        책 페이지를 촬영하거나 PDF를 업로드해 보세요.<br />
+        일러스트와 비디오 느낌을 고르고, 마음에 들면 [OK] 한 번으로 유튜브에 올립니다.
+      </p>
+    </section>
+
+    <!-- Single Floating Connected 5-Step Bar (Nano Banana Design) -->
+    <nav class="stepper-card" aria-label="5단계 제작 진행">
+      <div class="stepper-track">
+        <div class="stepper-line" aria-hidden="true"></div>
+        <button type="button" class="step-node is-active" id="node-1" data-go="step-1">
+          <span class="step-circle" id="num-1">1</span>
+          <span class="step-name">사진 찍기</span>
+        </button>
+        <button type="button" class="step-node" id="node-2" data-go="step-2">
+          <span class="step-circle" id="num-2">2</span>
+          <span class="step-name">일러 느낌</span>
+        </button>
+        <button type="button" class="step-node" id="node-3" data-go="step-3">
+          <span class="step-circle" id="num-3">3</span>
+          <span class="step-name">비디오 느낌</span>
+        </button>
+        <button type="button" class="step-node" id="node-4" data-go="step-4">
+          <span class="step-circle" id="num-4">4</span>
+          <span class="step-name">다시 돌리기</span>
+        </button>
+        <button type="button" class="step-node" id="node-5" data-go="step-5">
+          <span class="step-circle" id="num-5">5</span>
+          <span class="step-name">유튜브 OK</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- ===================================== -->
+    <!-- STEP 1: 이야기 가져오기 (3-Column Row) -->
+    <!-- ===================================== -->
+    <section id="step-1" class="card-section">
+      <div class="card-head">
+        <div class="card-head-left">
+          <h2 class="card-title">STEP 1. 이야기 가져오기</h2>
+          <span class="pill-sage">필수</span>
+        </div>
+        <span id="badge-s1" class="pill-soft">「소나기」 125쪽 준비됨</span>
+      </div>
+
+      <div class="import-grid">
+        <!-- Col 1: Camera -->
+        <button id="btn-camera" type="button" class="action-tile">
+          <input id="input-camera" type="file" accept="image/*" capture="environment" multiple hidden />
+          <svg class="tile-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+            <circle cx="12" cy="13" r="4"></circle>
+          </svg>
+          <span class="tile-title">카메라로 촬영하기</span>
+          <span class="tile-desc">스마트폰·태블릿 카메라로<br />책 페이지를 바로 찍어보세요</span>
+        </button>
+
+        <!-- Col 2: PDF / Photo Upload -->
+        <div id="drop-box" class="action-tile is-dashed" role="button" tabindex="0" aria-label="PDF 또는 사진 업로드">
+          <input id="input-files" type="file" accept=".pdf,image/*" multiple hidden />
+          <svg class="tile-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="12" y1="18" x2="12" y2="12"></line>
+            <polyline points="9 15 12 12 15 15"></polyline>
+          </svg>
+          <span class="tile-title">PDF / 사진 업로드</span>
+          <span class="tile-desc">파일을 끌어놓거나 클릭해서 선택<br />PDF · JPG · PNG 지원</span>
+        </div>
+
+        <!-- Col 3: Recent Analyzed Books -->
+        <div class="recent-box">
+          <div class="recent-label">최근 분석한 책</div>
+          <div class="recent-books-row">
+            <button type="button" class="mini-book is-selected" data-book="sonagi">
+              <img src="assets/sonagi_01.jpg" alt="소나기" />
+              <div>
+                <div class="mini-book-title">소나기</div>
+                <div class="mini-book-meta">황순원 · 125p<br />완료</div>
+              </div>
+            </button>
+            <button type="button" class="mini-book" data-book="heungbu">
+              <img src="assets/heungbu_00.jpg" alt="흥부전" />
+              <div>
+                <div class="mini-book-title">흥부전</div>
+                <div class="mini-book-meta">전래동화 · 106p<br />완료</div>
+              </div>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="photo-strip" class="photo-strip"></div>
+    </section>
+
+    <!-- ===================================== -->
+    <!-- STEP 2: 비주얼 스타일 선택 (3 Artwork Cards) -->
+    <!-- ===================================== -->
+    <section id="step-2" class="card-section">
+      <div class="card-head">
+        <div class="card-head-left">
+          <h2 class="card-title">STEP 2. 비주얼 스타일 선택</h2>
+        </div>
+        <span id="badge-s2" class="pill-soft">35mm 실사 영화 (Nano Banana)</span>
+      </div>
+
+      <div class="style-grid">
+        <button type="button" class="style-card is-selected" data-style="photoreal">
+          <div class="style-img-box">
+            <img src="assets/sonagi_photo_01.jpg" alt="35mm 실사 영화 (Nano Banana)" />
+            <span class="style-badge">NEW · 선택됨</span>
+          </div>
+          <div class="style-text">
+            <div class="style-name">35mm 실사 영화 <span class="style-tag-new">Nano Banana</span></div>
+            <div class="style-desc">일러스트를 진짜 한국 영화 실사 사진으로 변환</div>
+          </div>
+        </button>
+
+        <button type="button" class="style-card" data-style="watercolor">
+          <div class="style-img-box">
+            <img src="assets/sonagi_01.jpg" alt="따뜻한 수채화 동화" />
+            <span class="style-badge">추천 · 선택됨</span>
+          </div>
+          <div class="style-text">
+            <div class="style-name">따뜻한 수채화 동화</div>
+            <div class="style-desc">풍부한 색감과 포근한 손그림 감성</div>
+          </div>
+        </button>
+
+        <button type="button" class="style-card" data-style="comic">
+          <div class="style-img-box">
+            <img src="assets/heungbu_03.jpg" alt="한국 전래동화 만화" />
+            <span class="style-badge">선택됨</span>
+          </div>
+          <div class="style-text">
+            <div class="style-name">한국 전래동화 만화</div>
+            <div class="style-desc">정겨운 먹선과 한국 고유의 익살·생동감</div>
+          </div>
+        </button>
+
+        <button type="button" class="style-card" data-style="vintage">
+          <div class="style-img-box">
+            <img src="assets/style_vintage_film.jpg" alt="시적인 노을 필름" />
+            <span class="style-badge">선택됨</span>
+          </div>
+          <div class="style-text">
+            <div class="style-name">시적인 노을 필름</div>
+            <div class="style-desc">따스한 빛과 아날로그 감성의 영화적 연출</div>
+          </div>
+        </button>
+      </div>
+
+      <input id="art-note" type="text" class="note-inline" placeholder="일러스트에 더 바라는 느낌이 있다면 한 줄로 적어주세요 (선택 · 예: 색감을 조금 더 밝게)" />
+    </section>
+
+    <!-- ===================================== -->
+    <!-- STEP 3: 비디오 무드 & AI 보이스 (Unified Composer) -->
+    <!-- ===================================== -->
+    <section id="step-3" class="card-section">
+      <div class="card-head">
+        <div class="card-head-left">
+          <h2 class="card-title">STEP 3. 비디오 무드 &amp; AI 보이스</h2>
+          <span class="pill-sage">Gemini 2.5 AI 자연음성</span>
+        </div>
+        <span id="badge-s3" class="pill-soft">잔잔한 심야 라디오</span>
+      </div>
+
+      <div class="vibe-row-label">분위기 · 낭독 방식 · 길이</div>
+      <div class="vibe-chips">
+        <button type="button" class="vibe-chip is-selected" data-group="mood" data-val="calm">잔잔한 심야 라디오</button>
+        <button type="button" class="vibe-chip" data-group="mood" data-val="fun">유쾌한 전래 예능</button>
+        <button type="button" class="vibe-chip" data-group="mood" data-val="cinema">뭉클한 영화 예고편</button>
+        <button type="button" class="vibe-chip is-selected" data-group="voice" data-val="single">차분한 내레이션 1명</button>
+        <button type="button" class="vibe-chip" data-group="voice" data-val="multi">등장인물 멀티 보이스</button>
+        <button type="button" class="vibe-chip is-selected" data-group="length" data-val="short">1분 하이라이트 요약</button>
+        <button type="button" class="vibe-chip" data-group="length" data-val="long">감성 풀 내레이션</button>
+      </div>
+
+      <!-- Pretty Gemini 2.5 AI Voice Picker & Instant Audition -->
+      <div class="voice-studio-bar">
+        <div class="voice-studio-head">
+          <div>
+            <div class="vibe-row-label" style="margin-bottom:2px;">예쁜 AI 성우 선택 (실제 Gemini 2.5 TTS)</div>
+            <div id="voice-preview-desc" class="voice-preview-desc">아오이데 (Aoede) · 심야 라디오처럼 포근하고 자연스러운 호흡</div>
+          </div>
+          <button id="btn-voice-audition" type="button" class="btn btn-voice-audition">
+            <span id="audition-icon">▶</span>
+            <span id="audition-label">AI 목소리 미리듣기</span>
+          </button>
+        </div>
+        <div id="ai-voice-grid" class="ai-voice-grid" role="radiogroup" aria-label="AI 성우 선택"></div>
+      </div>
+
+      <!-- Unified Composer Box -->
+      <div class="composer-box">
+        <textarea id="video-note" class="composer-textarea" rows="3" placeholder="원하는 비디오 느낌을 편하게 말해 주세요. (예: 처음 10초는 궁금하게 시작하고, 비 오는 장면에서는 빗소리와 잔잔한 피아노가 잘 들리게 해줘)"></textarea>
+        <div class="composer-footer">
+          <span id="composer-summary" class="composer-summary"></span>
+          <div class="composer-actions">
+            <button id="btn-mic" type="button" class="btn">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                <line x1="12" y1="19" x2="12" y2="23"></line>
+              </svg>
+              <span>음성 입력</span>
+            </button>
+            <button id="btn-generate" type="button" class="btn btn-accent">영상 생성하기 →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================== -->
+    <!-- STEP 4: 결과물 확인 & 부분 수정 후 다시 돌리기 -->
+    <!-- ===================================== -->
+    <section id="step-4" class="card-section">
+      <div class="card-head">
+        <div class="card-head-left">
+          <h2 class="card-title">STEP 4. 결과물 미리보기 &amp; 다시 돌리기</h2>
+        </div>
+        <span id="badge-s4" class="pill-soft">v1 미리보기 준비됨</span>
+      </div>
+
+      <div id="gen-progress" class="gen-progress">
+        <div class="prog-bg"><div id="prog-fill" class="prog-fill"></div></div>
+        <div id="prog-msg" class="prog-msg">영상을 준비하는 중...</div>
+      </div>
+
+      <!-- Centered Elevated Cinema Card (Nano Banana Bottom Design) -->
+      <div class="cinema-card">
+        <div class="cinema-stage">
+          <img id="tv-img" class="cinema-img" src="assets/sonagi_01.jpg" alt="결과물 미리보기" />
+          <div class="cinema-gradient"></div>
+
+          <div class="cinema-top">
+            <div id="ver-stack" class="ver-stack"></div>
+            <div class="cinema-badges-right">
+              <span id="voice-pill" class="voice-pill">✦ Gemini 2.5 AI · Aoede</span>
+              <span id="spec-pill" class="spec-pill">720p · 16:9 · 1:01</span>
+            </div>
+          </div>
+
+          <div class="cinema-bottom">
+            <div id="tv-sub" class="cinema-sub"></div>
+            <div class="cinema-bar">
+              <button id="tv-prev" type="button" class="play-icon-btn" title="이전 대사" aria-label="이전 대사">‹</button>
+              <button id="tv-play" type="button" class="play-icon-btn" title="AI 음성 재생/일시정지" aria-label="재생 또는 일시정지">▶</button>
+              <button id="tv-next" type="button" class="play-icon-btn" title="다음 대사" aria-label="다음 대사">›</button>
+              <div id="scrubber" class="scrubber" role="slider" aria-label="재생 위치" tabindex="0">
+                <div id="scrubber-fill" class="scrubber-fill"></div>
+              </div>
+              <span id="cinema-time" class="cinema-time">0:00 / 1:01</span>
+              <button id="tv-voice" type="button" class="play-icon-btn" title="음소거 전환" aria-label="음소거 전환">🔊</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Attached Quick-Tweak & Re-run Bar -->
+        <div class="cinema-tweak-bar">
+          <div class="tweak-chips">
+            <button type="button" class="tweak-chip" data-tweak="물결·배경음을 조금 더 잔잔하게">조금 더 잔잔하게</button>
+            <button type="button" class="tweak-chip" data-tweak="목소리 템포를 더 경쾌하고 빠르게">더 유쾌하고 빠르게</button>
+            <button type="button" class="tweak-chip" data-tweak="빗소리와 마지막 여운을 더 길게">여운 더 길게</button>
+            <input id="tweak-input" type="text" class="tweak-input" placeholder="직접 수정 요청 입력..." />
+          </div>
+          <button id="btn-rerun" type="button" class="btn">부분 수정 후 다시 생성</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================== -->
+    <!-- STEP 5: 확인 및 유튜브 업로드 (Split Card) -->
+    <!-- ===================================== -->
+    <section id="step-5" class="card-section">
+      <div class="card-head">
+        <div class="card-head-left">
+          <h2 class="card-title">STEP 5. 확인 및 유튜브 업로드</h2>
+        </div>
+        <span id="badge-s5" class="pill-soft">최종 승인 대기</span>
+      </div>
+
+      <div class="publish-grid">
+        <!-- Left: Thumbnail + Editable Title + Privacy -->
+        <div class="publish-left">
+          <img id="yt-thumb" class="publish-thumb" src="assets/sonagi_01.jpg" alt="유튜브 썸네일" />
+          <div class="publish-fields">
+            <input id="yt-title" type="text" class="field-input" aria-label="유튜브 영상 제목" />
+            <div class="privacy-row">
+              <span class="privacy-label">공개 범위</span>
+              <select id="yt-privacy" class="field-input" aria-label="유튜브 공개 범위">
+                <option value="private" selected>🔒 비공개 (안전 확인 후 공개 · 추천)</option>
+                <option value="unlisted">🔗 일부공개 (링크 공유용)</option>
+                <option value="public">🌍 전체 공개</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Confirmation Prompt ("유튜브에 업로드 하겠습니까?" + OK) -->
+        <div id="confirm-box" class="publish-confirm-box">
+          <div>
+            <p id="confirm-q" class="publish-question">이 결과물(v1)을 유튜브 채널에 바로 게시하시겠습니까?</p>
+            <p class="publish-sub">원작 출처 안내와 한글 자막이 함께 포함됩니다.</p>
+          </div>
+          <div class="publish-actions">
+            <button id="btn-cancel-yt" type="button" class="btn">취소 · 다시 돌리기</button>
+            <button id="btn-ok-yt" type="button" class="btn btn-yt">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+              </svg>
+              <span>OK · 유튜브에 업로드</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Done State -->
+        <div id="done-box" class="publish-done-box">
+          <strong id="done-title" style="font-size:1rem;">✓ 유튜브 업로드가 완료되었습니다!</strong>
+          <span id="done-desc" style="font-size:0.84rem; color:var(--ink-2);"></span>
+          <div style="margin-top:6px;">
+            <button id="btn-another" type="button" class="btn">다른 책으로 새로 만들기</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <p class="footer-note">
+      Windows PC의 <code>BookToVideo</code> 폴더에서 <strong>start_studio.bat</strong>을 실행하면 책 사진 저장 · 영상 제작 · 유튜브 업로드가 실제 파일과 바로 연동됩니다.
+    </p>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

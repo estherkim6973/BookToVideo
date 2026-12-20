@@ -1,23 +1,19 @@
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import {
-  ROOT,
-  resolveFfmpeg,
-  resolveFfprobe,
-  getMediaInfo,
-  escapeFilterPath,
-  sha256FileAndOpts,
-} from './lib/media.mjs';
+import { probeAudioDuration, validateSrt, syncSrtToAudio } from './sync_subtitles.mjs';
 
 const execFileAsync = promisify(execFile);
-const CACHE_DIR = path.join(ROOT, 'tools', '.cache', 'scenes');
-const MOTION_MODES = ['zoomIn', 'panRight', 'zoomOut', 'panLeft'];
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
 
-async function exists(p) {
+const SCENE_HEADING_RE = /^##\s+(?:Scene|Prologue|Ending|Epilogue|Intro|Outro|Act)\b/i;
+const SKIP_TAGS = /^(BGM|SFX|화면|카메라|이미지|분위기|효과음|여백|CUT|컷)/i;
+
+async function fileExists(p) {
+  if (!p) return false;
   try {
     await fs.access(p);
     return true;
@@ -26,141 +22,244 @@ async function exists(p) {
   }
 }
 
-let cachedFilters = null;
-async function getAvailableFilters(ffmpeg) {
-  if (cachedFilters) return cachedFilters;
-  const { stdout } = await execFileAsync(ffmpeg, ['-hide_banner', '-filters'], {
-    maxBuffer: 4 * 1024 * 1024,
-  });
-  const set = new Set();
-  for (const line of stdout.split(/\r?\n/)) {
-    const m = line.match(/^\s*[A-Z.]{2,}\s+([a-zA-Z0-9_]+)\s+/);
-    if (m) set.add(m[1]);
-  }
-  cachedFilters = set;
-  return set;
-}
+async function resolveBinary(name) {
+  const localCandidates =
+    process.platform === 'win32'
+      ? [
+          path.join(ROOT, 'tools', 'ffmpeg', `${name}.exe`),
+          path.join(ROOT, 'tools', 'ffmpeg', name),
+        ]
+      : [path.join(ROOT, 'tools', 'ffmpeg', name)];
 
-async function resolveKoreanFont() {
-  const candidates = [
-    'C:/Windows/Fonts/malgunbd.ttf',
-    'C:/Windows/Fonts/malgun.ttf',
-  ];
-  for (const c of candidates) {
-    if (await exists(c)) return c;
-  }
-  return null;
-}
-
-function buildMotionFilter(mode, frames, width, height, moodPreset) {
-  let zoomExpr;
-  let xExpr;
-  let yExpr;
-
-  if (mode === 'zoomIn') {
-    zoomExpr = `min(1.0+0.07*on/${frames},1.07)`;
-    xExpr = `iw/2-(iw/zoom/2)`;
-    yExpr = `ih/2-(ih/zoom/2)`;
-  } else if (mode === 'zoomOut') {
-    zoomExpr = `max(1.07-0.07*on/${frames},1.0)`;
-    xExpr = `iw/2-(iw/zoom/2)`;
-    yExpr = `ih/2-(ih/zoom/2)`;
-  } else if (mode === 'panRight') {
-    zoomExpr = `1.06`;
-    xExpr = `(iw-iw/zoom)*on/${frames}`;
-    yExpr = `ih/2-(ih/zoom/2)`;
-  } else {
-    zoomExpr = `1.06`;
-    xExpr = `(iw-iw/zoom)*(1-on/${frames})`;
-    yExpr = `ih/2-(ih/zoom/2)`;
-  }
-
-  let grade = '';
-  if (moodPreset === 'sonagi') {
-    grade = `,eq=contrast=1.03:saturation=0.96:brightness=0.01,vignette=angle=PI/7`;
-  } else if (moodPreset === 'heungbu') {
-    grade = `,eq=contrast=1.06:saturation=1.10:brightness=0.01,vignette=angle=PI/8`;
-  }
-
-  return (
-    `scale=1600:900:force_original_aspect_ratio=increase,` +
-    `crop=1600:900,` +
-    `zoompan=z='${zoomExpr}':d=${frames}:s=${width}x${height}:fps=24:x='${xExpr}':y='${yExpr}',` +
-    `setsar=1${grade}`
-  );
-}
-
-async function renderSceneChunk({ ffmpeg, imgPath, durSec, motionMode, moodPreset, width, height, fps }) {
-  await fs.mkdir(CACHE_DIR, { recursive: true });
-  const durMs = Math.round(durSec * 1000);
-  const hash = await sha256FileAndOpts(imgPath, { durMs, motionMode, moodPreset, width, height, fps, v: 2 });
-  const cachePath = path.join(CACHE_DIR, `${hash.slice(0, 20)}.mp4`);
-
-  if (await exists(cachePath)) {
-    const st = await fs.stat(cachePath);
-    if (st.size > 10_000) {
-      return { clipPath: cachePath, hit: true };
+  for (const candidate of localCandidates) {
+    if (await fileExists(candidate)) {
+      return candidate;
     }
   }
 
-  const frames = Math.max(12, Math.round(durSec * fps));
-  const vf = buildMotionFilter(motionMode, frames, width, height, moodPreset);
-  const tmpOut = `${cachePath}.tmp.mp4`;
+  try {
+    await execFileAsync(name, ['-version']);
+    return name;
+  } catch {
+    // Also check via where/which for clearer diagnostics
+    const locator = process.platform === 'win32' ? 'where' : 'which';
+    try {
+      const { stdout } = await execFileAsync(locator, [name]);
+      const found = stdout.split(/\r?\n/).map((s) => s.trim()).find(Boolean);
+      if (found) return found;
+    } catch {
+      // Binary genuinely missing
+    }
+  }
 
-  const args = [
-    '-y',
-    '-loop', '1',
-    '-t', durSec.toFixed(3),
-    '-i', imgPath,
-    '-vf', vf,
-    '-r', String(fps),
-    '-t', durSec.toFixed(3),
-    '-c:v', 'libx264',
-    '-preset', 'ultrafast',
-    '-crf', '19',
-    '-pix_fmt', 'yuv420p',
-    '-an',
-    '-threads', '2',
-    tmpOut,
-  ];
-
-  await execFileAsync(ffmpeg, args, { maxBuffer: 12 * 1024 * 1024 });
-  await fs.rename(tmpOut, cachePath);
-  return { clipPath: cachePath, hit: false };
+  throw new Error(
+    `FFmpeg 바이너리(${name})를 찾을 수 없습니다. tools/ffmpeg/ 또는 시스템 PATH에 설치해 주세요.`
+  );
 }
 
-async function buildTitleTempFile(titleText) {
-  const tmpPath = path.join(os.tmpdir(), `btv_title_${Date.now()}.txt`);
-  await fs.writeFile(tmpPath, titleText, 'utf8');
-  return tmpPath;
+function escapeFilterPath(p, platform = process.platform) {
+  if (platform === 'win32') {
+    // Windows FFmpeg filtergraph escaping: convert separators to '/', escape ':' and "'"
+    return p
+      .replace(/\\/g, '/')
+      .replace(/:/g, '\\:')
+      .replace(/'/g, "'\\\\\\''");
+  }
+  // POSIX (Linux/macOS): preserve forward slashes, escape backslashes, colons, and single quotes
+  return p
+    .replace(/\\/g, '\\\\')
+    .replace(/:/g, '\\:')
+    .replace(/'/g, "'\\\\\\''");
+}
+
+function cleanSpokenForWeight(raw) {
+  let s = String(raw ?? '')
+    .replace(/\*\([^)]*\)\*\s*/g, '')
+    .replace(/\([^)]*정적[^)]*\)/g, ' ')
+    .replace(/\*\*/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (
+    (s.startsWith('"') && s.endsWith('"') && s.indexOf('"', 1) === s.length - 1) ||
+    (s.startsWith('\u201C') && s.endsWith('\u201D') && s.indexOf('\u201D', 1) === s.length - 1) ||
+    (s.startsWith("'") && s.endsWith("'") && s.indexOf("'", 1) === s.length - 1)
+  ) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+/**
+ * Parse ## Scene / ## Prologue / ## Ending sections from a markdown script
+ * and compute spoken character count weights per scene.
+ */
+async function parseSceneWeights(scriptPath) {
+  if (!(await fileExists(scriptPath))) return [];
+  const raw = await fs.readFile(scriptPath, 'utf8');
+  const lines = raw.replace(/^\uFEFF/, '').split(/\r?\n/);
+
+  const scenes = [];
+  let current = null;
+  let inBlock = false;
+
+  for (const rawLine of lines) {
+    const t = rawLine.trim();
+    if (!t) continue;
+
+    if (t.startsWith('##')) {
+      inBlock = false;
+      if (SCENE_HEADING_RE.test(t)) {
+        current = { heading: t.replace(/^##\s+/, '').trim(), charCount: 0, lines: [] };
+        scenes.push(current);
+      } else {
+        current = null;
+      }
+      continue;
+    }
+
+    if (!current) continue;
+
+    if (
+      t.startsWith('#') ||
+      t.startsWith('---') ||
+      t.startsWith('>') ||
+      t.startsWith('|') ||
+      t.startsWith('```') ||
+      t.startsWith('*(')
+    ) {
+      inBlock = false;
+      continue;
+    }
+
+    const blockTag =
+      t.match(/^(?:[-*]\s*)?\*\*\[([^\]]+)\]\*\*\s*$/) ||
+      t.match(/^(?:[-*]\s*)?\[([^\]]+)\]\s*$/);
+    if (blockTag) {
+      inBlock = !SKIP_TAGS.test(blockTag[1].trim());
+      continue;
+    }
+
+    const inlineTag =
+      t.match(/^(?:[-*]\s*)?\*\*\[([^\]]+)\]\*\*\s*(.+)$/) ||
+      t.match(/^(?:[-*]\s*)?\[([^\]]+)\]\s*(.+)$/);
+    if (inlineTag) {
+      inBlock = false;
+      if (SKIP_TAGS.test(inlineTag[1].trim())) continue;
+      const cleaned = cleanSpokenForWeight(inlineTag[2]);
+      if (cleaned) {
+        current.lines.push(cleaned);
+        current.charCount += cleaned.replace(/\s+/g, '').length;
+      }
+      continue;
+    }
+
+    if (/^[-*]\s*\*\*/.test(t)) {
+      inBlock = false;
+      continue;
+    }
+
+    if (inBlock) {
+      const cleaned = cleanSpokenForWeight(t);
+      if (cleaned) {
+        current.lines.push(cleaned);
+        current.charCount += cleaned.replace(/\s+/g, '').length;
+      }
+    }
+  }
+
+  return scenes;
+}
+
+function distributeDurationByWeights(weights, totalDur) {
+  const n = weights.length;
+  const totalMs = Math.max(n, Math.round(totalDur * 1000));
+  const safeWeights = weights.map((w) => (Number.isFinite(w) && w > 0 ? w : 1));
+  const sum = safeWeights.reduce((a, b) => a + b, 0);
+
+  const minMs = Math.min(1500, Math.floor((totalMs / n) * 0.4));
+  const rawMs = safeWeights.map((w) => (w / sum) * totalMs);
+
+  // If pure proportional allocation already respects minMs for every scene, keep exact proportions
+  let msList;
+  if (rawMs.every((v) => v >= minMs)) {
+    const floors = rawMs.map((v) => Math.floor(v));
+    let rem = totalMs - floors.reduce((a, b) => a + b, 0);
+    const order = rawMs
+      .map((v, idx) => ({ idx, frac: v - floors[idx] }))
+      .sort((a, b) => b.frac - a.frac);
+    for (let k = 0; k < rem && k < order.length; k++) {
+      floors[order[k].idx] += 1;
+    }
+    msList = floors;
+  } else {
+    const distributable = Math.max(0, totalMs - n * minMs);
+    const rawExtras = safeWeights.map((w) => (w / sum) * distributable);
+    const floorExtras = rawExtras.map((v) => Math.floor(v));
+    let rem = distributable - floorExtras.reduce((a, b) => a + b, 0);
+    const order = rawExtras
+      .map((v, idx) => ({ idx, frac: v - floorExtras[idx] }))
+      .sort((a, b) => b.frac - a.frac);
+    for (let k = 0; k < rem && k < order.length; k++) {
+      floorExtras[order[k].idx] += 1;
+    }
+    msList = floorExtras.map((e) => minMs + e);
+  }
+
+  return msList.map((ms) => Number((ms / 1000).toFixed(3)));
+}
+
+/**
+ * Determine per-image durations:
+ * 1. Explicit sceneDurations array matching imageCount
+ * 2. Proportional weights from scriptPath scene spoken character counts (when scene count matches imageCount)
+ * 3. Equal split fallback
+ */
+async function computeSceneDurations({ imageCount, totalDur, sceneDurations = null, scriptPath = null }) {
+  if (!Number.isInteger(imageCount) || imageCount <= 0) {
+    throw new Error(`imageCount는 양의 정수여야 합니다: ${imageCount}`);
+  }
+  if (!Number.isFinite(totalDur) || totalDur <= 0) {
+    throw new Error(`totalDur는 양수여야 합니다: ${totalDur}`);
+  }
+
+  if (
+    Array.isArray(sceneDurations) &&
+    sceneDurations.length === imageCount &&
+    sceneDurations.every((d) => typeof d === 'number' && Number.isFinite(d) && d > 0)
+  ) {
+    return sceneDurations.map((d) => Number(d.toFixed(3)));
+  }
+
+  if (scriptPath) {
+    const scenes = await parseSceneWeights(scriptPath);
+    if (scenes.length === imageCount) {
+      const weights = scenes.map((s) => s.charCount);
+      const totalChars = weights.reduce((a, b) => a + b, 0);
+      if (totalChars > 0) {
+        return distributeDurationByWeights(weights, totalDur);
+      }
+    }
+  }
+
+  return distributeDurationByWeights(Array(imageCount).fill(1), totalDur);
 }
 
 async function renderBookVideo({
   book,
   imagesDir,
   audioPath,
-  srtPath = null,
-  bgmPath = null,
-  titleText = '',
-  moodPreset = 'sonagi',
+  srtPath,
   outPath,
-  fadeDuration = 0.6,
+  syncSrt = true,
+  sceneDurations = null,
+  scriptPath = null,
+  tracksDir = null,
 }) {
-  const totalStart = Date.now();
-  const ffmpeg = resolveFfmpeg();
-  const ffprobe = resolveFfprobe();
+  const ffmpeg = await resolveBinary('ffmpeg');
+  const ffprobe = await resolveBinary('ffprobe');
 
-  await fs.access(ffmpeg);
-  await fs.access(ffprobe);
   await fs.access(audioPath);
-
-  const filters = await getAvailableFilters(ffmpeg);
-  const canXfade = filters.has('xfade');
-  const canSubtitles = filters.has('subtitles');
-  const canDrawtext = filters.has('drawtext');
-  const canDrawbox = filters.has('drawbox');
-  const canLoudnorm = filters.has('loudnorm');
-  const canAmix = filters.has('amix');
 
   const entries = await fs.readdir(imagesDir);
   const images = entries
@@ -172,280 +271,171 @@ async function renderBookVideo({
     throw new Error(`이미지 폴더에 파일이 없습니다: ${imagesDir}`);
   }
 
-  const audioInfo = await getMediaInfo(audioPath);
-  const audioDur = audioInfo.durationSec;
-  const totalDur = audioDur + 1.5;
-  const baseDur = totalDur / images.length;
-  const width = 1280;
-  const height = 720;
+  const audioDur = await probeAudioDuration(audioPath, ffprobe);
+  const totalDur = audioDur + 1.5; // slight outro tail
+  const usedDurations = await computeSceneDurations({
+    imageCount: images.length,
+    totalDur,
+    sceneDurations,
+    scriptPath,
+  });
   const fps = 24;
-  const useXfade = canXfade && images.length >= 2 && images.length <= 16 && baseDur > fadeDuration * 2;
-  const effectiveFade = useXfade ? fadeDuration : 0;
+  const width = 1280;
+  const height = 720; // crisp 720p HD for fast low-RAM rendering on i5-7200U / 8GB RAM
 
-  console.log(`[Render] 작품: ${book} (${moodPreset})`);
-  console.log(`[Render] 이미지 ${images.length}장 × ${baseDur.toFixed(2)}초 = 총 ${totalDur.toFixed(2)}초 (오디오 ${audioDur.toFixed(2)}초, xfade=${useXfade})`);
-
-  // Stage 1: Chunked, cached per-scene rendering (concurrency=1 for 8GB RAM stability)
-  const sceneStart = Date.now();
-  const clipPaths = [];
-  let cacheHits = 0;
-  let cacheMisses = 0;
-
-  for (let i = 0; i < images.length; i++) {
-    const clipDur = useXfade && i < images.length - 1 ? baseDur + effectiveFade : baseDur;
-    const motionMode = MOTION_MODES[i % MOTION_MODES.length];
-    const { clipPath, hit } = await renderSceneChunk({
-      ffmpeg,
-      imgPath: images[i],
-      durSec: clipDur,
-      motionMode,
-      moodPreset,
-      width,
-      height,
-      fps,
-    });
-    clipPaths.push(clipPath);
-    if (hit) cacheHits++;
-    else cacheMisses++;
-    console.log(`  [Scene ${i + 1}/${images.length}] ${hit ? 'CACHE HIT' : 'RENDERED'} (${motionMode}, ${clipDur.toFixed(2)}s) ${path.basename(images[i])}`);
-  }
-  const sceneRenderMs = Date.now() - sceneStart;
-
-  // Stage 2: Final assembly pass (xfade or concat fallback, scrim, title, SRT, loudnorm + ducked BGM)
-  const assembleStart = Date.now();
-  await fs.mkdir(path.dirname(outPath), { recursive: true });
-  const fontPath = await resolveKoreanFont();
-  const useTitle = Boolean(titleText && canDrawtext && fontPath);
-  const useSrt = Boolean(srtPath && canSubtitles && (await exists(srtPath)));
-  const useBgm = Boolean(bgmPath && canAmix && (await exists(bgmPath)));
-
-  let titleFilePath = null;
-  let concatListPath = null;
-  const tmpOutPath = path.join(os.tmpdir(), `btv_out_${book}_${Date.now()}.mp4`);
-
-  const runAssembly = async (modeXfade) => {
-    const args = ['-y'];
-    const vParts = [];
-
-    if (modeXfade) {
-      for (const cp of clipPaths) args.push('-i', cp);
-      let prev = '0:v';
-      for (let i = 1; i < clipPaths.length; i++) {
-        const offset = (baseDur * i).toFixed(3);
-        const outLabel = i === clipPaths.length - 1 ? 'vjoined' : `vx${i}`;
-        vParts.push(`[${prev}][${i}:v]xfade=transition=fade:duration=${effectiveFade.toFixed(2)}:offset=${offset}[${outLabel}]`);
-        prev = outLabel;
-      }
-      if (clipPaths.length === 1) vParts.push(`[0:v]null[vjoined]`);
-    } else {
-      concatListPath = path.join(os.tmpdir(), `btv_concat_${Date.now()}.txt`);
-      const lines = clipPaths.map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`);
-      await fs.writeFile(concatListPath, lines.join('\n'), 'utf8');
-      args.push('-f', 'concat', '-safe', '0', '-i', concatListPath);
-      vParts.push(`[0:v]null[vjoined]`);
-    }
-
-    const audioInputIdx = modeXfade ? clipPaths.length : 1;
-    args.push('-i', audioPath);
-
-    let bgmInputIdx = -1;
-    if (useBgm) {
-      bgmInputIdx = audioInputIdx + 1;
-      args.push('-stream_loop', '-1', '-i', bgmPath);
-    }
-
-    let vLabel = 'vjoined';
-    // Translucent dark bottom subtitle scrim for 「금이야담」-style readability
-    if (canDrawbox && useSrt) {
-      vParts.push(`[${vLabel}]drawbox=x=0:y=ih-108:w=iw:h=108:color=black@0.42:t=fill[vscrim]`);
-      vLabel = 'vscrim';
-    }
-
-    // Subtle 3.5s intro title card
-    if (useTitle) {
-      titleFilePath = await buildTitleTempFile(titleText);
-      const escFont = escapeFilterPath(fontPath);
-      const escTxt = escapeFilterPath(titleFilePath);
-      vParts.push(
-        `[${vLabel}]drawtext=fontfile='${escFont}':textfile='${escTxt}':fontcolor=white:fontsize=52:` +
-        `borderw=3:bordercolor=black@0.8:shadowx=2:shadowy=2:shadowcolor=black@0.6:` +
-        `x=(w-text_w)/2:y=(h-text_h)/2-20:enable='between(t,0,3.5)':` +
-        `alpha='if(lt(t,0.6),t/0.6,if(gt(t,2.8),(3.5-t)/0.7,1))'[vtitle]`
-      );
-      vLabel = 'vtitle';
-    }
-
-    // Crisp Korean subtitle burn-in
-    if (useSrt) {
-      const escSrt = escapeFilterPath(srtPath);
-      vParts.push(
-        `[${vLabel}]subtitles='${escSrt}':force_style='FontName=Malgun Gothic,FontSize=24,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2.5,Shadow=1,MarginV=30'[vsub]`
-      );
-      vLabel = 'vsub';
-    }
-
-    // Force standard TV-range yuv420p for maximum YouTube / player compatibility
-    vParts.push(`[${vLabel}]format=yuv420p[vfinal]`);
-    vLabel = 'vfinal';
-
-    // Audio mastering chain
-    const aParts = [];
-    const normFilter = canLoudnorm ? 'loudnorm=I=-16:TP=-1.5:LRA=11' : 'anull';
-    if (useBgm) {
-      aParts.push(`[${audioInputIdx}:a]${normFilter},apad=pad_dur=1.5[voice]`);
-      aParts.push(
-        `[${bgmInputIdx}:a]volume=0.11,atrim=0:${totalDur.toFixed(2)},` +
-        `afade=t=in:st=0:d=1.2,afade=t=out:st=${Math.max(0, totalDur - 2.5).toFixed(2)}:d=2.5[bgm]`
-      );
-      aParts.push(`[voice][bgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]`);
-    } else {
-      aParts.push(`[${audioInputIdx}:a]${normFilter},apad=pad_dur=1.5[aout]`);
-    }
-
-    const filterComplex = [...vParts, ...aParts].join(';');
-    args.push(
-      '-filter_complex', filterComplex,
-      '-map', `[${vLabel}]`,
-      '-map', '[aout]',
-      '-t', totalDur.toFixed(2),
-      '-c:v', 'libx264',
-      '-preset', 'veryfast',
-      '-crf', '23',
-      '-g', '48',
-      '-keyint_min', '24',
-      '-pix_fmt', 'yuv420p',
-      '-color_range', 'tv',
-      '-threads', '2',
-      '-c:a', 'aac',
-      '-ar', '48000',
-      '-b:a', '160k',
-      '-movflags', '+faststart',
-      tmpOutPath
-    );
-
-    await execFileAsync(ffmpeg, args, { maxBuffer: 20 * 1024 * 1024 });
-  };
-
-  try {
-    try {
-      await runAssembly(useXfade);
-    } catch (err) {
-      if (useXfade) {
-        console.warn(`[Render] xfade 조립 실패, concat 폴백으로 재시도: ${err.message.slice(0, 160)}`);
-        await runAssembly(false);
-      } else {
-        throw err;
-      }
-    }
-
-    // Verify clean decode in non-synced temp dir before replacing final output
-    const { stderr: decodeErrs } = await execFileAsync(ffmpeg, ['-v', 'error', '-i', tmpOutPath, '-f', 'null', '-'], {
-      maxBuffer: 10 * 1024 * 1024,
-    });
-    if (decodeErrs && decodeErrs.trim()) {
-      throw new Error(`출력 MP4 디코드 검증 실패:\n${decodeErrs.trim().slice(0, 400)}`);
-    }
-
-    // Copy atomically into destination (safe across C:\Temp -> Google Drive synced folder)
-    await fs.copyFile(tmpOutPath, outPath);
-  } finally {
-    if (titleFilePath) await fs.unlink(titleFilePath).catch(() => {});
-    if (concatListPath) await fs.unlink(concatListPath).catch(() => {});
-    await fs.unlink(tmpOutPath).catch(() => {});
-  }
-
-  const assembleMs = Date.now() - assembleStart;
-  const totalMs = Date.now() - totalStart;
-  const outInfo = await getMediaInfo(outPath);
-
+  const plannedTotalDur = usedDurations.reduce((a, b) => a + b, 0);
+  console.log(`[Render] 작품: ${book}`);
   console.log(
-    `[Render] 완료! ${(outInfo.sizeBytes / 1024 / 1024).toFixed(2)} MB, ${outInfo.durationSec.toFixed(1)}s, ` +
-    `${outInfo.width}x${outInfo.height} | cache=${cacheHits}/${images.length} | ` +
-    `scenes=${(sceneRenderMs / 1000).toFixed(1)}s, assemble=${(assembleMs / 1000).toFixed(1)}s, total=${(totalMs / 1000).toFixed(1)}s`
+    `[Render] 이미지 ${images.length}장 (씬별 길이: ${usedDurations.map((d) => `${d.toFixed(1)}s`).join(', ')}) = 총 ${plannedTotalDur.toFixed(2)}초 (오디오 ${audioDur.toFixed(2)}초)`
   );
 
+  // Sync & QA-validate subtitles before building FFmpeg filter_complex
+  let effectiveSrtPath = null;
+  let srtSync = null;
+
+  const srtExists = await fileExists(srtPath);
+  const scriptExists = await fileExists(scriptPath);
+  const tracksExists = await fileExists(tracksDir);
+
+  if (syncSrt && (srtExists || scriptExists || tracksExists)) {
+    const syncedOutPath = srtPath
+      ? /\.synced\.srt$/i.test(srtPath)
+        ? srtPath
+        : srtPath.replace(/\.srt$/i, '') + '.synced.srt'
+      : outPath.replace(/\.[^.]+$/, '') + '.synced.srt';
+
+    const syncResult = await syncSrtToAudio({
+      srtPath: srtExists ? srtPath : null,
+      audioPath,
+      outPath: syncedOutPath,
+      ffprobePath: ffprobe,
+      scriptPath: scriptExists ? scriptPath : null,
+      tracksDir: tracksExists ? tracksDir : null,
+    });
+
+    const syncedRaw = await fs.readFile(syncResult.outPath, 'utf8');
+    const qa = validateSrt(syncedRaw, audioDur);
+    srtSync = { ...syncResult, validation: qa };
+
+    if (!qa.valid) {
+      throw new Error(
+        `[Render] SRT QA 검증 실패 (${syncResult.outPath}): ${qa.errors.join('; ')}`
+      );
+    }
+    if (qa.warnings.length > 0) {
+      console.warn(`[Render] SRT QA 경고: ${qa.warnings.join('; ')}`);
+    }
+    console.log(
+      `[Render] SRT 싱크 완료 (mode=${syncResult.mode}, adjusted=${syncResult.adjusted}, cues=${syncResult.cueCount}, end=${syncResult.syncedEndSec.toFixed(2)}s / audio=${audioDur.toFixed(2)}s)`
+    );
+    effectiveSrtPath = syncResult.outPath;
+  } else if (srtExists) {
+    effectiveSrtPath = srtPath;
+  } else if (srtPath) {
+    console.warn(`[Render] 자막 파일 없음(건너뜀): ${srtPath}`);
+  }
+
+  // Build FFmpeg inputs with per-scene durations
+  const args = ['-y'];
+  for (let i = 0; i < images.length; i++) {
+    args.push('-loop', '1', '-t', usedDurations[i].toFixed(3), '-i', images[i]);
+  }
+  args.push('-i', audioPath);
+
+  // Build filter_complex with gentle Ken Burns zoom alternating in/out per scene
+  const filterParts = [];
+  for (let i = 0; i < images.length; i++) {
+    const imgDur = usedDurations[i];
+    const frames = Math.max(1, Math.round(imgDur * fps));
+    const fadeDur = Math.min(0.6, imgDur / 3);
+    const zoomExpr =
+      i % 2 === 0
+        ? `min(zoom+0.0005,1.08)`
+        : `if(lte(zoom,1.0),1.08,max(1.001,zoom-0.0005))`;
+    filterParts.push(
+      `[${i}:v]scale=${width * 2}:${height * 2}:force_original_aspect_ratio=increase,` +
+      `crop=${width * 2}:${height * 2},` +
+      `zoompan=z='${zoomExpr}':d=${frames}:s=${width}x${height}:fps=${fps}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)',` +
+      `setsar=1,fade=t=in:st=0:d=${fadeDur.toFixed(2)},fade=t=out:st=${Math.max(0, imgDur - fadeDur).toFixed(2)}:d=${fadeDur.toFixed(2)}[v${i}]`
+    );
+  }
+
+  const concatInputs = images.map((_, i) => `[v${i}]`).join('');
+  filterParts.push(`${concatInputs}concat=n=${images.length}:v=1:a=0[vcat]`);
+
+  let finalVideoLabel = 'vcat';
+  if (effectiveSrtPath) {
+    const escSrt = escapeFilterPath(effectiveSrtPath);
+    const fontName = process.platform === 'win32' ? 'Malgun Gothic' : 'Noto Sans CJK KR';
+    filterParts.push(
+      `[vcat]subtitles='${escSrt}':force_style='FontName=${fontName},FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,MarginV=36'[vsub]`
+    );
+    finalVideoLabel = 'vsub';
+  }
+
+  await fs.mkdir(path.dirname(outPath), { recursive: true });
+
+  args.push(
+    '-filter_complex', filterParts.join(';'),
+    '-map', `[${finalVideoLabel}]`,
+    '-map', `${images.length}:a`,
+    '-c:v', 'libx264',
+    '-preset', 'veryfast',
+    '-crf', '23',
+    '-pix_fmt', 'yuv420p',
+    '-threads', '2',
+    '-c:a', 'aac',
+    '-b:a', '160k',
+    '-shortest',
+    '-movflags', '+faststart',
+    outPath
+  );
+
+  console.log(`[Render] FFmpeg 렌더링 시작 -> ${outPath}`);
+  await execFileAsync(ffmpeg, args, { maxBuffer: 20 * 1024 * 1024 });
+
+  const stat = await fs.stat(outPath);
+  const finalDur = await probeAudioDuration(outPath, ffprobe);
+  console.log(`[Render] 완료! ${(stat.size / 1024 / 1024).toFixed(2)} MB, ${finalDur.toFixed(1)}초 -> ${outPath}`);
   return {
     outPath,
-    sizeBytes: outInfo.sizeBytes,
-    durationSec: outInfo.durationSec,
-    width: outInfo.width,
-    height: outInfo.height,
+    sizeBytes: stat.size,
+    durationSec: finalDur,
+    width,
+    height,
     imagesUsed: images.length,
-    cacheHits,
-    cacheMisses,
-    sceneRenderMs,
-    assembleMs,
-    totalMs,
+    sceneDurations: usedDurations,
+    srtSync,
   };
 }
 
 async function main() {
-  const target = process.argv[2] || 'sonagi_yadam';
-  const heungbuFullAudio = path.join(ROOT, '06_voice_and_bgm', 'heungbu_full_gemini_tts.wav');
-  const heungbuAudio = (await exists(heungbuFullAudio))
-    ? heungbuFullAudio
-    : path.join(ROOT, '06_voice_and_bgm', 'heungbu_gemini_tts.wav');
-
-  const presets = {
-    sonagi_yadam: {
-      book: 'sonagi_yadam',
-      imagesDir: path.join(ROOT, '04_assets', 'images', 'yadam_sonagi'),
-      audioPath: path.join(ROOT, '06_voice_and_bgm', 'sonagi_full_gemini_tts.wav'),
-      bgmPath: path.join(ROOT, '04_assets', 'audio', 'sonagi_ambient_rain_pad.wav'),
-      srtPath: path.join(ROOT, '07_subtitles', 'subtitles_sonagi_yadam.srt'),
-      titleText: '황순원 · 소나기',
-      moodPreset: 'sonagi',
-      outPath: path.join(ROOT, '08_final_video', 'sonagi_yadam_final.mp4'),
-    },
-    heungbu_yadam: {
-      book: 'heungbu_yadam',
-      imagesDir: path.join(ROOT, '04_assets', 'images', 'yadam_heungbu'),
-      audioPath: heungbuAudio,
-      bgmPath: path.join(ROOT, '04_assets', 'audio', 'heungbu_ambient_folk_pad.wav'),
-      srtPath: path.join(ROOT, '07_subtitles', 'subtitles_heungbu_yadam.srt'),
-      titleText: '전래동화 · 흥부전',
-      moodPreset: 'heungbu',
-      outPath: path.join(ROOT, '08_final_video', 'heungbu_yadam_final.mp4'),
-    },
-    sonagi_drama: {
-      book: 'sonagi_drama',
-      imagesDir: path.join(ROOT, '04_assets', 'images', 'yadam_sonagi'),
-      audioPath: path.join(ROOT, '06_voice_and_bgm', 'sonagi_drama_full.wav'),
-      bgmPath: path.join(ROOT, '04_assets', 'audio', 'sonagi_ambient_rain_pad.wav'),
-      srtPath: path.join(ROOT, '07_subtitles', 'subtitles_sonagi_drama.srt'),
-      titleText: '소나기 드라마',
-      moodPreset: 'sonagi',
-      outPath: path.join(ROOT, '08_final_video', 'sonagi_drama_full.mp4'),
-    },
-    sonagi: {
+  const book = process.argv[2] || 'sonagi';
+  if (book === 'sonagi') {
+    await renderBookVideo({
       book: 'sonagi',
       imagesDir: path.join(ROOT, '05_export_for_edit', 'sonagi_pilot'),
       audioPath: path.join(ROOT, '06_voice_and_bgm', 'sonagi_full_gemini_tts.wav'),
       srtPath: path.join(ROOT, '07_subtitles', 'subtitles_sonagi_pilot.srt'),
-      titleText: '소나기',
-      moodPreset: 'sonagi',
+      scriptPath: path.join(ROOT, '03_scripts', 'sonagi_full_script.md'),
       outPath: path.join(ROOT, '08_final_video', 'sonagi_pilot.mp4'),
-    },
-    heungbu: {
+    });
+  } else if (book === 'heungbu') {
+    await renderBookVideo({
       book: 'heungbu',
       imagesDir: path.join(ROOT, '05_export_for_edit', 'heungbu_pilot'),
       audioPath: path.join(ROOT, '06_voice_and_bgm', 'heungbu_gemini_tts.wav'),
       srtPath: path.join(ROOT, '07_subtitles', 'subtitles_heungbu_pilot.srt'),
-      titleText: '흥부전',
-      moodPreset: 'heungbu',
+      scriptPath: path.join(ROOT, '03_scripts', 'heungbu_full_script.md'),
       outPath: path.join(ROOT, '08_final_video', 'heungbu_pilot.mp4'),
-    },
-  };
-
-  const cfg = presets[target];
-  if (!cfg) {
-    console.log(`사용법: node scripts/render_video.mjs [${Object.keys(presets).join('|')}]`);
+    });
+  } else {
+    console.log('사용법: node scripts/render_video.mjs [sonagi|heungbu]');
     process.exit(1);
   }
-  await renderBookVideo(cfg);
 }
 
-export { renderBookVideo };
+export { renderBookVideo, resolveBinary, escapeFilterPath, computeSceneDurations, parseSceneWeights };
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((err) => {
@@ -453,3 +443,4 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exit(1);
   });
 }
+
