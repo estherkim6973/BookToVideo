@@ -15,6 +15,8 @@ const sidebars = {
       items: [
         'project-rules',
         'animated-drama-pipeline',
+        'animated-motion-api-guide',
+        'yadam-style-guide',
         'ocr-index',
       ],
     },

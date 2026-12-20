@@ -138,7 +138,21 @@ function csvEscape(val) {
   return s;
 }
 
-async function generateClipWithRetry({ text, style, voiceName, apiKey, model, maxRetries = 4 }) {
+const INTER_CALL_DELAY_MS = 10000;
+const PAUSE_SEC = 0.45;
+const BYTES_PER_SEC = 24000 * 1 * 2; // 24kHz, mono, 16-bit PCM = 48000 bytes/sec
+const MERGED_WAV = path.join(ROOT, '06_voice_and_bgm', 'heungbu_multivoice_full.wav');
+const TIMINGS_JSON = path.join(OUT_DIR, 'clip_timings.json');
+
+function isDailyQuotaError(errText) {
+  return /PerDay|per\s*day|QUOTA_EXHAUSTED/i.test(errText);
+}
+
+function round3(n) {
+  return Math.round(n * 1000) / 1000;
+}
+
+async function generateClipWithRetry({ text, style, voiceName, apiKey, model }) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
   const body = {
     contents: [{ parts: [{ text: `${style}\n\n${text}` }] }],
@@ -152,7 +166,10 @@ async function generateClipWithRetry({ text, style, voiceName, apiKey, model, ma
     },
   };
 
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+  const retryWaits429 = [30000, 60000];
+  let rateLimitRetries = 0;
+
+  for (let attempt = 0; attempt <= 2; attempt++) {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -166,20 +183,34 @@ async function generateClipWithRetry({ text, style, voiceName, apiKey, model, ma
         throw new Error('응답에 오디오 데이터가 없습니다.');
       }
       const pcm = Buffer.from(inline.data, 'base64');
-      return pcmToWav(pcm, 24000, 1, 16);
+      return { wav: pcmToWav(pcm, 24000, 1, 16), quotaStopped: false };
     }
 
     const errText = await res.text();
-    const isRetryable = res.status === 429 || res.status >= 500;
-    if (isRetryable && attempt < maxRetries) {
-      const waitMs = Math.min(30000, 3000 * 2 ** attempt);
-      console.warn(`  [재시도 ${attempt + 1}/${maxRetries}] HTTP ${res.status} — ${waitMs / 1000}초 대기 후 재시도...`);
+    if (res.status === 429) {
+      if (isDailyQuotaError(errText)) {
+        console.warn('  [쿼터 소진 감지] 일일 한도(429)에 도달하여 신규 생성을 중단하고 저장된 클립을 병합합니다.');
+        return { wav: null, quotaStopped: true, reason: 'daily_quota' };
+      }
+      if (rateLimitRetries < retryWaits429.length) {
+        const waitMs = retryWaits429[rateLimitRetries++];
+        console.warn(`  [429 재시도 ${rateLimitRetries}/${retryWaits429.length}] ${waitMs / 1000}초 대기 후 재시도...`);
+        await sleep(waitMs);
+        continue;
+      }
+      console.warn('  [429 중단] 2회 재시도 후에도 429가 지속되어 신규 생성을 중단하고 저장된 클립을 병합합니다.');
+      return { wav: null, quotaStopped: true, reason: 'rate_limit_exhausted' };
+    }
+    if (res.status >= 500 && attempt < 2) {
+      const waitMs = (attempt + 1) * 10000;
+      console.warn(`  [5xx 재시도 ${attempt + 1}/2] HTTP ${res.status} — ${waitMs / 1000}초 대기 후 재시도...`);
       await sleep(waitMs);
       continue;
     }
 
     throw new Error(`Gemini TTS 오류 (${res.status}): ${errText}`);
   }
+  return { wav: null, quotaStopped: true, reason: 'retries_exhausted' };
 }
 
 async function main() {
@@ -206,11 +237,12 @@ async function main() {
   const targets = Number.isFinite(limit) && limit > 0 ? allEntries.slice(0, limit) : allEntries;
   await fs.mkdir(OUT_DIR, { recursive: true });
 
-  console.log(`총 ${allEntries.length}줄 중 ${targets.length}줄 멀티보이스 생성 시작 → ${OUT_DIR}`);
+  console.log(`총 ${allEntries.length}줄 중 ${targets.length}줄 멀티보이스 생성 시작 → ${OUT_DIR} (호출 간 대기 ${INTER_CALL_DELAY_MS / 1000}초)`);
 
-  const manifestRows = ['clip,speaker,voiceName,filename,line'];
   let generatedCount = 0;
   let skippedCount = 0;
+  let quotaStopped = false;
+  let stopReason = null;
 
   for (let i = 0; i < targets.length; i++) {
     const entry = targets[i];
@@ -218,10 +250,6 @@ async function main() {
     const safeSpeaker = entry.speaker.replace(/[\\/:*?"<>|]/g, '_');
     const filename = `${clipNum}_${safeSpeaker}.wav`;
     const outPath = path.join(OUT_DIR, filename);
-
-    manifestRows.push(
-      [clipNum, entry.speaker, entry.voiceName, filename, entry.line].map(csvEscape).join(',')
-    );
 
     if (!force) {
       try {
@@ -234,29 +262,104 @@ async function main() {
       } catch {}
     }
 
+    if (quotaStopped) break;
+
     console.log(`[${clipNum}/${targets.length}] 생성 중: ${entry.speaker} (${entry.voiceName}) — "${entry.line.slice(0, 32)}${entry.line.length > 32 ? '…' : ''}"`);
-    const wav = await generateClipWithRetry({
+    const result = await generateClipWithRetry({
       text: entry.line,
       style: entry.style,
       voiceName: entry.voiceName,
       apiKey,
       model,
     });
-    await fs.writeFile(outPath, wav);
-    console.log(`  완료: ${filename} (${(wav.length / 1024).toFixed(1)} KB)`);
+
+    if (result.quotaStopped || !result.wav) {
+      quotaStopped = true;
+      stopReason = result.reason;
+      break;
+    }
+
+    await fs.writeFile(outPath, result.wav);
+    console.log(`  완료: ${filename} (${(result.wav.length / 1024).toFixed(1)} KB)`);
     generatedCount++;
 
     if (i < targets.length - 1) {
-      await sleep(1500);
+      await sleep(INTER_CALL_DELAY_MS);
+    }
+  }
+
+  // Always merge all consecutive saved clips from 001 upward
+  const pcmChunks = [];
+  const pauseBuf = Buffer.alloc(Math.round(24000 * PAUSE_SEC) * 2);
+  const manifestRows = ['clip,speaker,voiceName,filename,line'];
+  const timings = [];
+  let cursorSec = 0;
+
+  for (let i = 0; i < targets.length; i++) {
+    const entry = targets[i];
+    const clipNum = String(i + 1).padStart(3, '0');
+    const safeSpeaker = entry.speaker.replace(/[\\/:*?"<>|]/g, '_');
+    const filename = `${clipNum}_${safeSpeaker}.wav`;
+    const outPath = path.join(OUT_DIR, filename);
+
+    let buf;
+    try {
+      buf = await fs.readFile(outPath);
+      if (buf.length <= 44) break;
+    } catch {
+      break;
+    }
+
+    const pcm = buf.subarray(44);
+    const durationSec = pcm.length / BYTES_PER_SEC;
+    const startSec = cursorSec;
+    const endSec = startSec + durationSec;
+
+    timings.push({
+      clip: clipNum,
+      speaker: entry.speaker,
+      voiceName: entry.voiceName,
+      filename,
+      text: entry.line,
+      startSec: round3(startSec),
+      endSec: round3(endSec),
+      durationSec: round3(durationSec),
+    });
+
+    pcmChunks.push(pcm);
+    manifestRows.push(
+      [clipNum, entry.speaker, entry.voiceName, filename, entry.line].map(csvEscape).join(',')
+    );
+
+    cursorSec = endSec;
+    if (i + 1 < targets.length) {
+      const nextEntry = targets[i + 1];
+      const nextNum = String(i + 2).padStart(3, '0');
+      const nextSafeSpeaker = nextEntry.speaker.replace(/[\\/:*?"<>|]/g, '_');
+      try {
+        const nextStat = await fs.stat(path.join(OUT_DIR, `${nextNum}_${nextSafeSpeaker}.wav`));
+        if (nextStat.size > 44) {
+          pcmChunks.push(pauseBuf);
+          cursorSec += PAUSE_SEC;
+        }
+      } catch {}
     }
   }
 
   const csvPath = path.join(OUT_DIR, 'TRACK_LIST.csv');
-  // UTF-8 with BOM for clean Korean display in Windows Excel
   await fs.writeFile(csvPath, '\uFEFF' + manifestRows.join('\r\n') + '\r\n', 'utf8');
+  await fs.writeFile(TIMINGS_JSON, JSON.stringify(timings, null, 2), 'utf8');
 
-  console.log(`\n마무리 완료! 신규 생성 ${generatedCount}개, 건너뜀 ${skippedCount}개`);
+  if (pcmChunks.length > 0) {
+    const merged = pcmToWav(Buffer.concat(pcmChunks), 24000, 1, 16);
+    await fs.writeFile(MERGED_WAV, merged);
+    console.log(`\n병합 완료: ${MERGED_WAV} (${(merged.length / 1024 / 1024).toFixed(2)} MB, ${timings.length}/${targets.length}클립, 총 ${cursorSec.toFixed(2)}초)`);
+  } else {
+    console.log('\n병합할 저장 클립이 없습니다.');
+  }
   console.log(`트랙 목록: ${csvPath}`);
+  console.log(`타이밍 매니페스트: ${TIMINGS_JSON}`);
+  console.log(`요약: 신규 생성 ${generatedCount}개, 건너뜀 ${skippedCount}개, 연속 병합 ${timings.length}/${targets.length}개${quotaStopped ? ` (중단 사유: ${stopReason})` : ''}`);
 }
 
 main().catch((err) => {
