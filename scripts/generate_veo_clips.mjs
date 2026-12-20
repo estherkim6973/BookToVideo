@@ -62,11 +62,12 @@ export function parseArgs(argv) {
     model: 'veo-3.1-fast-generate-001',
     project: '',
     location: 'us-central1',
-    durationSec: 6,
+    durationSec: 4, // Frugal credit-saving default (~$0.60/clip)
     aspectRatio: '16:9',
     resolution: '720p',
     generateAudio: false,
-    maxClips: 3, // Cost safety guard by default
+    maxClips: 1, // Frugal default: 1 pilot clip first
+    budgetCapUsd: 2.0, // Hard stop if estimated cost exceeds cap
     inputDir: '',
     outDir: '',
     dryRun: false,
@@ -86,6 +87,7 @@ export function parseArgs(argv) {
     else if (a === '--resolution' && argv[i + 1]) opts.resolution = argv[++i];
     else if (a === '--with-audio') opts.generateAudio = true;
     else if (a === '--max-clips' && argv[i + 1]) opts.maxClips = Number.parseInt(argv[++i], 10);
+    else if (a === '--budget-cap' && argv[i + 1]) opts.budgetCapUsd = Number.parseFloat(argv[++i]);
     else if (a === '--input' && argv[i + 1]) opts.inputDir = argv[++i];
     else if (a === '--out' && argv[i + 1]) opts.outDir = argv[++i];
     else if (a === '--dry-run') opts.dryRun = true;
@@ -95,7 +97,7 @@ export function parseArgs(argv) {
   }
 
   if (![4, 6, 8].includes(opts.durationSec)) {
-    opts.durationSec = 6;
+    opts.durationSec = 4;
   }
   return opts;
 }
@@ -236,8 +238,9 @@ export async function generateVeoClipsForBook(
   const project = opts.project || env.GOOGLE_CLOUD_PROJECT || env.GCLOUD_PROJECT || '';
   const location = opts.location || env.GOOGLE_CLOUD_LOCATION || 'us-central1';
   const model = opts.model || env.VEO_MODEL || 'veo-3.1-fast-generate-001';
-  const durationSec = opts.durationSec || 6;
-  const maxClips = Number.isFinite(opts.maxClips) && opts.maxClips > 0 ? opts.maxClips : 3;
+  const durationSec = opts.durationSec || 4;
+  const maxClips = Number.isFinite(opts.maxClips) && opts.maxClips > 0 ? opts.maxClips : 1;
+  const budgetCapUsd = Number.isFinite(opts.budgetCapUsd) && opts.budgetCapUsd > 0 ? opts.budgetCapUsd : 2.0;
 
   const stills = await discoverInputStills({
     bookId,
@@ -266,6 +269,7 @@ export async function generateVeoClipsForBook(
     resolution: opts.resolution || '720p',
     outDir,
     dryRun: Boolean(opts.dryRun),
+    budgetCapUsd,
     estimatedCostUsd: estimatedUsd,
     monthlyUltraCreditPct: Number(((estimatedUsd / 100) * 100).toFixed(1)),
     clips: [],
@@ -283,6 +287,13 @@ export async function generateVeoClipsForBook(
       });
     }
     return report;
+  }
+
+  if (estimatedUsd > budgetCapUsd) {
+    throw new Error(
+      `[크레딧 안전장치] 예상 비용($${estimatedUsd})이 상한($${budgetCapUsd})을 초과해 실행을 중단했습니다. ` +
+      `--max-clips 또는 --duration을 줄이거나, 의도된 실행이라면 --budget-cap ${Math.ceil(estimatedUsd)} 옵션을 명시해 주세요.`
+    );
   }
 
   await fs.mkdir(outDir, { recursive: true });

@@ -73,6 +73,7 @@ export function parseArgs(argv) {
     outDir: '',
     reference: '',
     maxImages: Infinity,
+    budgetCapUsd: 1.0,
     dryRun: false,
     force: false,
     help: false,
@@ -90,6 +91,7 @@ export function parseArgs(argv) {
     else if (a === '--out' && argv[i + 1]) opts.outDir = argv[++i];
     else if (a === '--reference' && argv[i + 1]) opts.reference = argv[++i];
     else if (a === '--max' && argv[i + 1]) opts.maxImages = Number.parseInt(argv[++i], 10);
+    else if (a === '--budget-cap' && argv[i + 1]) opts.budgetCapUsd = Number.parseFloat(argv[++i]);
     else if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--force') opts.force = true;
     else if (a === '--help' || a === '-h') opts.help = true;
@@ -256,6 +258,7 @@ export async function stylizeBookImages(opts = {}, { rootDir = ROOT, envOptions 
     ? path.resolve(rootDir, opts.outDir)
     : path.join(rootDir, '04_assets', 'photoreal', bookId);
 
+  const budgetCapUsd = Number.isFinite(opts.budgetCapUsd) && opts.budgetCapUsd > 0 ? opts.budgetCapUsd : 1.0;
   const estimatedUsd = Number((limited.length * stylePreset.unitCostUsd).toFixed(3));
   const summary = {
     book: bookId,
@@ -266,6 +269,7 @@ export async function stylizeBookImages(opts = {}, { rootDir = ROOT, envOptions 
     project: cfg.project || null,
     outDir,
     dryRun: Boolean(opts.dryRun),
+    budgetCapUsd,
     estimatedCostUsd: estimatedUsd,
     items: [],
   };
@@ -282,6 +286,13 @@ export async function stylizeBookImages(opts = {}, { rootDir = ROOT, envOptions 
       });
     }
     return summary;
+  }
+
+  if (estimatedUsd > budgetCapUsd) {
+    throw new Error(
+      `[크레딧 안전장치] 예상 비용($${estimatedUsd})이 상한($${budgetCapUsd})을 초과해 중단했습니다. ` +
+      `--max 장수를 줄이거나 --budget-cap ${Math.ceil(estimatedUsd)} 옵션을 명시해 주세요.`
+    );
   }
 
   await fs.mkdir(outDir, { recursive: true });

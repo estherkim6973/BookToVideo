@@ -31,20 +31,24 @@ flowchart LR
 
 ---
 
-## Ultra 월 \$100 Google Cloud 크레딧 예상 소모량
+## 크레딧 절약 단계별 로드맵 (천천히 안전하게 확장!)
 
-| 리소스 | 예상 단가 | 월 20편 제작 시 예상 비용 |
-| :--- | :--- | :---: |
-| **Cloud Run** (`2 vCPU / 4GiB`, 요청 시만 과금, min=0) | 무료 티어 포함 · 유휴 시 \$0 | **\$1 ~ \$3** |
-| **Cloud Storage (GCS)** (원본·클립·MP4 20GB) | GB당 ~\$0.02/월 | **\$1 미만** |
-| **Nano Banana 2** (`gemini-3.1-flash-image`, 편당 5장) | 장당 ~\$0.045 | **약 \$4.50** |
-| **Veo 3.1 Fast** (`veo-3.1-fast-generate-001`, 편당 핵심 3컷×6초) | 초당 ~\$0.15 | **약 \$54.00** |
-| **Gemini OCR · 대본 · 2.5 AI TTS** | 소량 토큰/오디오 | **약 \$2 ~ \$4** |
-| **합계** | — | **약 \$65 / 월 (Ultra \$100 크레딧 내 여유!)** |
+> **기본 원칙:** 처음부터 Veo를 여러 컷 돌리지 않고, **월 \$1~\$5 수준**으로 검증한 뒤 반응이 좋을 때만 단계적으로 늘립니다. (안 쓰는 크레딧은 최대 12개월 누적 유지)
+
+| 단계 | 월 예상 소모 | 운영 방식 |
+| :--- | :---: | :--- |
+| **1단계 (지금 시작 · 초절약 파일럿)** | **\$1 ~ \$3 / 월** | • Cloud Run `min-instances=0`, `max-instances=1`, `2Gi` (안 쓸 때 **\$0**)<br>• 이미지 실사화 1장 테스트(`--max 1`, ~\$0.045) → 5장 완성(~\$0.23)<br>• Veo 3.1 Fast **핵심 1컷 × 4초만 시범 생성**(`--max-clips 1 --duration 4`, **~\$0.60 ≈ 840원**) |
+| **2단계 (검증 후 소량 제작 · 월 3~5편)** | **\$5 ~ \$15 / 월** | • 일반 대화 컷: **Nano Banana 실사 스틸 + FFmpeg 줌/자막** (거의 무료)<br>• 하이라이트 1~2컷만 Veo 4초 클립 혼합 (편당 약 **\$1.50 ≈ 2,100원**) |
+| **3단계 (본격 자동화 · 월 15~20편)** | **\$35 ~ \$65 / 월** | • 책당 핵심 2~3컷 Veo + 전 장면 실사화 + 자동 유튜브 업로드 (Ultra \$100 크레딧 내 여유) |
+
+- **코드 안전장치 기본 탑재**:
+  - `generate_veo_clips.mjs`: 기본 **`--max-clips 1 --duration 4 --budget-cap 2.0`** (실수로 수십 달러 과금되는 일 원천 차단)
+  - `stylize_photoreal_nanobanana.mjs`: 기본 **`--budget-cap 1.0`** + 이미 생성된 이미지는 자동 재사용(중복 과금 방지)
+  - Google Cloud Billing에서 **월 예산 알림(\$5 / \$15 / \$50)**을 함께 켜 두는 것을 권장합니다.
 
 ---
 
-## Cloud Run 배포 절차 (결제 연결 후)
+## Cloud Run 초절약 배포 절차 (결제 연결 후)
 
 1. **결제 계정(Ultra 크레딧) 연결**  
    - https://console.cloud.google.com/billing/linkedaccount?project=gen-lang-client-0117686963&utm_source=antigravity
@@ -59,16 +63,18 @@ flowchart LR
      secretmanager.googleapis.com \
      --project="gen-lang-client-0117686963" --quiet
    ```
-3. **Cloud Run 배포** (`Dockerfile`에 `ffmpeg`, `poppler-utils`, `fonts-noto-cjk` 내장):
+3. **Cloud Run 초절약 배포** (`min-instances=0`으로 유휴 과금 \$0, `Dockerfile`에 `ffmpeg`, `poppler-utils`, `fonts-noto-cjk` 내장):
    ```bash
    CLOUDSDK_CORE_INTERACTIVE_UX_STYLE=OFF gcloud alpha run deploy booktovideo-studio \
      --project="gen-lang-client-0117686963" \
      --source . \
      --run-upload \
      --region="us-east1" \
-     --memory="4Gi" \
-     --cpu="2" \
-     --timeout="900" \
+     --min-instances="0" \
+     --max-instances="1" \
+     --memory="2Gi" \
+     --cpu="1" \
+     --timeout="600" \
      --set-env-vars="GOOGLE_CLOUD_PROJECT=gen-lang-client-0117686963,GOOGLE_CLOUD_LOCATION=us-central1" \
      --labels="managed-by=antigravity" \
      --quiet

@@ -85,20 +85,32 @@ test('stylize_photoreal_nanobanana resolves Vertex AI vs Gemini API backends and
   }
 });
 
-test('generate_veo_clips estimates Ultra credit budget, runs dry-run on photoreal stills, and polls mocked Vertex AI Veo LRO', async () => {
-  assert.equal(estimateVeoCostUsd({ clipCount: 3, durationSec: 6, model: 'veo-3.1-fast-generate-001' }), 2.7);
-  const reqBody = buildVeoRequestBody({ prompt: 'Rain falls softly', imageBase64: 'CCC=', durationSec: 6 });
+test('generate_veo_clips uses frugal 1-clip 4s defaults, enforces budget-cap hard stop, and polls mocked Vertex AI Veo LRO', async () => {
+  assert.equal(estimateVeoCostUsd({ clipCount: 1, durationSec: 4, model: 'veo-3.1-fast-generate-001' }), 0.6);
+  const reqBody = buildVeoRequestBody({ prompt: 'Rain falls softly', imageBase64: 'CCC=', durationSec: 4 });
   assert.equal(reqBody.instances[0].image.bytesBase64Encoded, 'CCC=');
-  assert.equal(reqBody.parameters.durationSeconds, 6);
+  assert.equal(reqBody.parameters.durationSeconds, 4);
 
+  // Frugal defaults: 1 clip x 4s = $0.60
   const dry = await generateVeoClipsForBook(
-    { book: 'sonagi', source: 'photoreal', maxClips: 3, dryRun: true },
+    { book: 'sonagi', source: 'photoreal', dryRun: true },
     { rootDir: ROOT }
   );
   assert.equal(dry.dryRun, true);
-  assert.equal(dry.clips.length, 3);
+  assert.equal(dry.clips.length, 1);
+  assert.equal(dry.durationSec, 4);
   assert.match(dry.clips[0].image, /sonagi_photo_01\.jpg$/);
-  assert.equal(dry.estimatedCostUsd, 2.7);
+  assert.equal(dry.estimatedCostUsd, 0.6);
+
+  // Hard-stop budget guardrail refuses live calls exceeding budgetCapUsd ($2.00 default)
+  await assert.rejects(
+    () =>
+      generateVeoClipsForBook(
+        { book: 'sonagi', source: 'photoreal', project: 'test-veo-proj', maxClips: 4, durationSec: 6, budgetCapUsd: 2.0 },
+        { rootDir: ROOT, fetchImpl: () => { throw new Error('must not call network when over budget cap'); } }
+      ),
+    /크레딧 안전장치/
+  );
 
   const tmpOut = await fs.mkdtemp(path.join(os.tmpdir(), 'btv-veo-'));
   let calls = 0;
@@ -118,7 +130,7 @@ test('generate_veo_clips estimates Ultra credit budget, runs dry-run on photorea
 
   try {
     const live = await generateVeoClipsForBook(
-      { book: 'sonagi', source: 'photoreal', project: 'test-veo-proj', maxClips: 1, outDir: tmpOut, force: true },
+      { book: 'sonagi', source: 'photoreal', project: 'test-veo-proj', maxClips: 1, durationSec: 4, outDir: tmpOut, force: true },
       { rootDir: ROOT, fetchImpl: mockFetch, tokenProvider: async () => 'fake-token', pollIntervalMs: 1 }
     );
     assert.equal(live.clips[0].status, 'generated');
