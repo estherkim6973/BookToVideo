@@ -1,0 +1,33 @@
+:root {
+  --ifm-color-primary: #2b6cb0;
+  --ifm-color-primary-dark: #255d99;
+  --ifm-color-primary-darker: #22568f;
+  --ifm-color-primary-darkest: #1c4776;
+  --ifm-color-primary-light: #357bc4;
+  --ifm-color-primary-lighter: #3e83cb;
+  --ifm-color-primary-lightest: #5c98d6;
+  --ifm-font-family-base: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic',
+    'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+  --ifm-code-font-size: 92%;
+  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.08);
+}
+
+[data-theme='dark'] {
+  --ifm-color-primary: #63b3ed;
+  --ifm-color-primary-dark: #42a3ea;
+  --ifm-color-primary-darker: #329be8;
+  --ifm-color-primary-darkest: #1881d1;
+  --ifm-color-primary-light: #84c3f0;
+  --ifm-color-primary-lighter: #94cbf2;
+  --ifm-color-primary-lightest: #c2e0f7;
+  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.3);
+}
+
+.markdown table {
+  display: table;
+  width: 100%;
+}
+
+.markdown blockquote {
+  border-left: 4px solid var(--ifm-color-primary);
+}

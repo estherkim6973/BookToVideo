@@ -1,0 +1,37 @@
+# Secrets & credentials
+.env
+.env.*
+!.env.example
+client_secret*.json
+token*.json
+
+# Node / Docusaurus build outputs
+node_modules/
+docs_site/node_modules/
+docs_site/build/
+docs_site/.docusaurus/
+
+# Google Drive sync temp files
+.tmp.drivedownload/
+.tmp.driveupload/
+
+# Raw scans & heavy media
+01_raw_photos/*
+04_assets/images/*
+04_assets/audio/*
+05_export_for_edit/*
+06_voice_and_bgm/*
+07_subtitles/*
+08_final_video/*
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+*.m4a
+*.pdf
+!.gitkeep
+
+# Logs & local binaries
+*.log
+tools/
