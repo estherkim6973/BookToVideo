@@ -14,6 +14,7 @@ const sidebars = {
       collapsed: false,
       items: [
         'project-rules',
+        'animated-drama-pipeline',
         'ocr-index',
       ],
     },
@@ -22,6 +23,7 @@ const sidebars = {
       label: '유튜브 녹음용 대본',
       collapsed: false,
       items: [
+        'scripts/sonagi-dialogue-script',
         'scripts/sonagi-full-script',
         'scripts/heungbu-full-script',
       ],
