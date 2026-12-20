@@ -1,6 +1,9 @@
 # BookToVideo — 자동화 고전 문학 유튜브 제작 파이프라인
 
-책 촬영/스캔 PDF → 로컬 한국어 OCR → 스토리텔링 대본 → 통일된 화풍 삽화(나노 바나나) → Gemini AI 음성(단일/멀티 캐릭터) → FFmpeg 자동 MP4 렌더링 → QA 검증 → YouTube 비공개 업로드까지 연결된 통합 파이프라인입니다.
+> 🌐 **웹 스튜디오:** https://estherkim6973.github.io/BookToVideo/  
+> 📚 **프로젝트 문서:** https://estherkim6973.github.io/BookToVideo/docs/
+
+책 촬영/스캔 PDF → 로컬 한국어 OCR → 스토리텔링 대본 → 통일된 화풍 삽화(나노 바나나) → Gemini AI 음성(단일/멀티 캐릭터) → 자막 자동 동기화 & FFmpeg MP4 렌더링 → QA 검증 → YouTube 비공개 업로드까지 연결된 통합 파이프라인입니다.
 
 ## 한 번에 실행하기
 
