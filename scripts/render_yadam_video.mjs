@@ -349,7 +349,7 @@ export async function renderYadamVideo({
 }
 
 function parseCliArgs(argv) {
-  const opts = { ambient: 'warm' };
+  const opts = { ambient: 'warm', sceneDurations: null };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--book') opts.book = argv[++i];
@@ -358,6 +358,17 @@ function parseCliArgs(argv) {
     else if (arg === '--srt') opts.srt = argv[++i];
     else if (arg === '--out') opts.out = argv[++i];
     else if (arg === '--ambient') opts.ambient = argv[++i];
+    else if (arg === '--scene-durations') {
+      const raw = argv[++i] ?? '';
+      const parsed = raw
+        .split(',')
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      if (parsed.length === 0) {
+        throw new Error(`유효하지 않은 --scene-durations 값: "${raw}"`);
+      }
+      opts.sceneDurations = parsed;
+    }
     else if (arg === '-h' || arg === '--help') opts.help = true;
     else throw new Error(`알 수 없는 옵션: ${arg}`);
   }
@@ -375,7 +386,8 @@ async function main() {
     --audio <audio.wav> \\
     [--srt <subtitles.srt>] \\
     --out <output.mp4> \\
-    [--ambient rain|warm|none]
+    [--ambient rain|warm|none] \\
+    [--scene-durations "6.6,3.8,3.3,..."]
 `);
     process.exitCode = opts.help ? 0 : 1;
     return;
@@ -388,6 +400,7 @@ async function main() {
     srtPath: opts.srt || null,
     outPath: opts.out,
     ambientMode: opts.ambient || 'warm',
+    sceneDurations: opts.sceneDurations || null,
   });
 
   console.log(
